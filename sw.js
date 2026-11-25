@@ -1,11 +1,11 @@
-const CACHE_NAME = 'khao-sat-lua-pwa-v4.4';
+const CACHE_NAME = 'khao-sat-lua-pwa-v4.5';
 const TILE_CACHE_NAME = 'khao-sat-lua-tiles-v1';
 
 const STATIC_ASSETS = [
   './',
   './index.html',
-  './styles.css?v=4.4',
-  './app.js?v=4.4',
+  './styles.css?v=4.5',
+  './app.js?v=4.5',
   './manifest.json',
   './icons/icon-192.png',
   './icons/icon-512.png',
@@ -14,8 +14,8 @@ const STATIC_ASSETS = [
   './vendor/jszip.min.js',
   './vendor/xlsx.full.min.js',
   './vendor/qrcode.min.js',
-  './data/region_bounds.js?v=4.4',
-  './data/presets_dbscl.js?v=4.4'
+  './data/region_bounds.js?v=4.5',
+  './data/presets_dbscl.js?v=4.5'
 ];
 
 self.addEventListener('install', (event) => {
