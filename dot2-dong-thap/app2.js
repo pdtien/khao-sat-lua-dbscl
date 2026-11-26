@@ -19,11 +19,9 @@
   ];
   const VARIETIES = ['Chưa biết', 'OM18', 'OM5451', 'Đài Thơm 8', 'OM380', 'ST25', 'ST24', 'IR50404', 'Jasmine 85'];
   const METHODS = ['Drone', 'Sạ hàng', 'Sạ lan', 'Cấy', 'Chưa biết'];
-  const PESTS = ['Ốc bươu vàng', 'Rầy phấn trắng', 'Rầy nâu', 'Cháy bìa lá', 'Đạo ôn', 'Sâu cuốn lá', 'Chuột'];
   const PHOTO_TYPES = [['TongQuan', 'Tổng quan'], ['Can1', 'Cận 1'], ['Can2', 'Cận 2']];
-  // Các mục có ghi nguồn thông tin
-  const SRC_FIELDS = ['gd', 'ngaySa', 'giong', 'pp', 'awd', 'thuHoach'];
-  const SRC_LABEL = { ND: '👨‍🌾 Gặp ND', UL: '👁 Quan sát/Ước lượng', D1: '↩ Giữ đợt 1' };
+  const FORM_HEADERS = window.DT_FORM_HEADERS || ['STT\n(GPS)', 'X', 'Y', 'Ngày và giờ khảo sát\n(dd/mm/yy hh:mm)', 'Giai đoạn sinh trưởng', 'Chế độ ngập nước', 'Chiều cao mực nước (cm, trung bình 3 lần đo)', 'Ngày sạ/cấy\nsowing/transplanting date (if any)\ndd/mm/yy', 'Ghi chú -Note (giống lúa và phương pháp sạ/cấy)', 'Nguồn ngày sạ\n(Ước lượng / Gặp ND / phiếu giấy)', 'Ghi chú thời tiết'];
+  const COL_WIDTHS = [14, 12, 13, 18, 48, 19, 16, 20, 26, 22, 32];
 
   const state = {
     db: null,
@@ -62,13 +60,16 @@
     return d ? `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()}` : String(s || '').trim();
   }
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  function surveyorCode(name) {
-    const parts = String(name || '').trim().split(/\s+/).filter(Boolean);
-    if (!parts.length) return 'KS';
-    const noAcc = (t) => t.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D');
-    const last = noAcc(parts[parts.length - 1]);
-    const first = noAcc(parts[0]).charAt(0).toUpperCase();
-    return (last.charAt(0).toUpperCase() + last.slice(1) + first).replace(/[^A-Za-z0-9]/g, '');
+  // Giống hệt app đợt 1 (getSurveyorCode): "Phạm Văn Tèo" → "TeoPV"
+  function surveyorCode(fullName) {
+    const clean = String(fullName || "").trim().normalize("NFD").replace(/[̀-ͯ]/g, "")
+      .replace(/đ/g, "d").replace(/Đ/g, "D").replace(/[^a-zA-Z0-9\s]/g, " ").trim();
+    if (!clean) return "KS";
+    const parts = clean.split(/\s+/);
+    if (parts.length === 1) return parts[0].charAt(0).toUpperCase() + parts[0].slice(1, 10);
+    const lastName = parts[parts.length - 1];
+    const initials = parts.slice(0, -1).map(p => p.charAt(0).toUpperCase()).join("");
+    return (lastName.charAt(0).toUpperCase() + lastName.slice(1) + initials).slice(0, 14);
   }
 
   function toast(msg, type = 'ok', ms = 3500) {
@@ -349,36 +350,30 @@
     });
   }
 
-  // ---------- TRẠNG THÁI THỬA / TIN CẬY ----------
+  // ---------- TRẠNG THÁI THỬA ----------
   function plotStatus(ma) {
     const r = state.recs.get(ma);
     if (!r) return 'todo';
-    return r.farmerMet ? 'nd' : 'done';
+    return r.f.nguonSa === 'Gặp ND' ? 'nd' : 'done';
   }
   const STATUS_STYLE = {
     todo: { color: '#fdba74', fillColor: '#ea580c', label: 'Chưa đi', badge: 'b-todo' },
     done: { color: '#7dd3fc', fillColor: '#0284c7', label: 'Đã cập nhật', badge: 'b-done' },
-    nd: { color: '#bbf7d0', fillColor: '#22c55e', label: 'Gặp nông dân', badge: 'b-nd' }
+    nd: { color: '#bbf7d0', fillColor: '#22c55e', label: 'Ngày sạ Gặp ND', badge: 'b-nd' }
   };
-  // Những thông tin còn thiếu tin cậy cao → lý do nên ưu tiên gặp nông dân
+  // Còn thiếu gì cần hỏi nông dân (cột H, I, J)
   function missingReasons(p) {
     const r = state.recs.get(p.ma);
-    const why = [];
-    const srcOf = (f) => (r && r.src && r.src[f]) || 'D1';
     const ngaySa = r ? r.f.ngaySa : p.d1.ngaySa;
-    if (!ngaySa) why.push('chưa có ngày sạ');
-    else if (!(srcOf('ngaySa') === 'ND' || (srcOf('ngaySa') === 'D1' && p.d1.nguonSa === 'Gặp ND'))) why.push('ngày sạ chỉ ước lượng');
+    const nguon = r ? r.f.nguonSa : p.d1.nguonSa;
     const giong = r ? r.f.giong : p.d1.giong;
+    const why = [];
+    if (!ngaySa) why.push('chưa có ngày sạ');
+    else if (nguon !== 'Gặp ND') why.push('ngày sạ chưa hỏi ND');
     if (!giong || giong === 'Chưa biết') why.push('chưa biết giống');
-    if (!r || !r.f.awd || r.f.awd === 'Không rõ') why.push('chưa rõ AWD');
     return why;
   }
-  function confidence(src, d1Source) {
-    if (src === 'ND') return 'Cao (Gặp ND)';
-    if (src === 'UL') return 'Trung bình (Quan sát/Ước lượng)';
-    if (src === 'D1') return d1Source === 'Gặp ND' ? 'Cao (Gặp ND đợt 1)' : (d1Source ? `Trung bình (${d1Source} đợt 1)` : 'Thấp');
-    return 'Thấp';
-  }
+  const noteText = (f) => `${f.giong || 'Chưa biết'} - ${f.pp || 'Chưa biết'}${f.noteExtra ? ` (${f.noteExtra})` : ''}`;
 
   // ---------- GPS: đo liên tục, lọc sai số ----------
   let gpsSess = null;
@@ -555,7 +550,7 @@
   // ---------- TIẾN ĐỘ ----------
   function renderProgress() {
     const done = state.recs.size;
-    const nd = Array.from(state.recs.values()).filter(r => r.farmerMet).length;
+    const nd = Array.from(state.recs.values()).filter(r => r.f.nguonSa === 'Gặp ND').length;
     $('progressBar').style.width = `${(done / PLOTS.length) * 100}%`;
     $('progressText').textContent = `${done}/${PLOTS.length} • ND ${nd}`;
   }
@@ -577,7 +572,7 @@
       items.sort((a, b) => a.p.ma.localeCompare(b.p.ma, undefined, { numeric: true }));
     }
     if (f !== 'near') $('listHint').textContent = f === 'priority'
-      ? 'Thửa chưa đi và còn thiếu thông tin (ngày sạ chỉ ước lượng, chưa biết giống, chưa rõ AWD) xếp lên đầu.'
+      ? 'Thửa chưa đi và còn thiếu thông tin (ngày sạ chưa hỏi ND, chưa biết giống) xếp lên đầu.'
       : `${items.length} thửa`;
     $('plotList').innerHTML = items.map(it => {
       const s = STATUS_STYLE[it.st];
@@ -585,7 +580,7 @@
         <div class="pi-main">
           <div><span class="pi-ma">${it.p.ma}</span> <span class="badge ${s.badge}">${s.label}</span>
             <span class="muted small">${it.p.dt_ha} ha${it.dist != null ? ` • ${it.dist < 1000 ? Math.round(it.dist) + ' m' : (it.dist / 1000).toFixed(1) + ' km'}` : ''}</span></div>
-          ${it.why.length ? `<div class="pi-why">Cần hỏi ND: ${it.why.join(', ')}</div>` : '<div class="pi-why" style="color:#4ade80">Đủ thông tin tin cậy cao</div>'}
+          ${it.why.length ? `<div class="pi-why">Cần hỏi ND: ${it.why.join(', ')}</div>` : '<div class="pi-why" style="color:#4ade80">Ngày sạ & giống đã hỏi ND</div>'}
         </div>
         <a class="btn btn-blue" target="_blank" rel="noopener" href="${navUrl(it.p)}">🛵</a>
         <button type="button" class="btn btn-yellow" data-open="${it.p.ma}">Mở</button>
@@ -596,19 +591,19 @@
   const navUrl = (p) => `https://www.google.com/maps/dir/?api=1&destination=${p.lat.toFixed(6)},${p.lon.toFixed(6)}&travelmode=two-wheeler`;
 
   // ---------- PHIẾU ----------
+  // Cột A, B, C (mã thửa, X, Y) giữ nguyên đợt 1. Cập nhật theo hiện trạng: D, E, F, G, K.
+  // H, I, J lấy sẵn từ đợt 1 và sửa lại khi hỏi được nông dân.
   function emptyForm(p) {
     const d1 = p.d1;
     return {
       surveyTime: fmtNow(),
-      farmerMet: null, ndName: '', ndPhone: '',
       f: {
         gd: null, nuoc: '', w1: '', w2: '', w3: '',
-        ngaySa: d1.ngaySa || '', giong: d1.giong || 'Chưa biết', pp: d1.pp || '',
-        awd: '', ngayRut: '', ngayBom: '', soLanRut: '', thuHoach: '',
-        sauBenh: [], thoiTiet: '', ghiChu: ''
+        ngaySa: d1.ngaySa || '',
+        nguonSa: d1.ngaySa ? (d1.nguonSa || 'Ước lượng') : '',
+        giong: d1.giong || 'Chưa biết', pp: d1.pp || '', noteExtra: d1.sauBenh || '',
+        thoiTiet: ''
       },
-      // ngày sạ, giống, phương pháp mặc định giữ từ đợt 1 (nguồn D1)
-      src: { gd: '', ngaySa: d1.ngaySa ? 'D1' : '', giong: 'D1', pp: d1.pp ? 'D1' : '', awd: '', thuHoach: '' },
       gpsCheck: null,
       photos: { TongQuan: null, Can1: null, Can2: null }
     };
@@ -623,7 +618,6 @@
     state.cur = ma;
     const rec = state.recs.get(ma);
     state.form = rec ? JSON.parse(JSON.stringify(rec)) : emptyForm(p);
-    if (!state.form.f.sauBenh) state.form.f.sauBenh = [];
     state.dirty = false;
     renderForm();
     refreshMapStyles();
@@ -638,13 +632,12 @@
     const nuoc = { '1': '1 Ngập', '2.1': '2.1 Bùn lầy', '2.2': '2.2 Khô' }[d.nuoc] || d.nuoc || '—';
     const conf = d.nguonSa === 'Gặp ND' ? '<span class="conf-hi">Gặp ND</span>' : d.nguonSa ? `<span class="conf-mid">${esc(d.nguonSa)}</span>` : '<span class="conf-lo">không rõ</span>';
     $('d1Box').innerHTML = `<table>
+      <tr><td>X, Y (giữ nguyên)</td><td>${p.lon.toFixed(6)}, ${p.lat.toFixed(6)}</td></tr>
       <tr><td>Ngày khảo sát</td><td>${esc(d.ngayKS)}</td></tr>
-      <tr><td>Giai đoạn</td><td>${gd}</td></tr>
-      <tr><td>Nước</td><td>${nuoc}${d.mucNuoc !== '' ? ` • ${d.mucNuoc} cm` : ''}</td></tr>
-      <tr><td>Ngày sạ</td><td>${esc(d.ngaySa) || '<span class="conf-lo">trống</span>'} ${d.ngaySa ? `(${esc(formatLunarFromSolarStr(d.ngaySa))})` : ''} • ${conf}</td></tr>
-      <tr><td>Giống • PP</td><td>${esc(d.giong)} • ${esc(d.pp) || '—'}</td></tr>
-      ${d.sauBenh ? `<tr><td>Sâu bệnh</td><td>${esc(d.sauBenh)}</td></tr>` : ''}
-      ${d.thoiTiet ? `<tr><td>Thời tiết</td><td>${esc(d.thoiTiet)}</td></tr>` : ''}
+      <tr><td>Giai đoạn • Nước</td><td>${gd} • ${nuoc}${d.mucNuoc !== '' ? ` (${d.mucNuoc} cm)` : ''}</td></tr>
+      <tr><td>Ngày sạ (H, J)</td><td>${esc(d.ngaySa) || '<span class="conf-lo">trống</span>'} ${d.ngaySa ? `(${esc(formatLunarFromSolarStr(d.ngaySa))})` : ''} • ${conf}</td></tr>
+      <tr><td>Ghi chú (I)</td><td>${esc(d.ghiChu) || '—'}</td></tr>
+      ${d.thoiTiet ? `<tr><td>Thời tiết (K)</td><td>${esc(d.thoiTiet)}</td></tr>` : ''}
     </table>`;
   }
   function chipGroup(boxId, values, current, onPick, labelFn) {
@@ -655,53 +648,25 @@
   function markChips(boxId, current) {
     $(boxId).querySelectorAll('.chip').forEach(b => b.classList.toggle('selected', String(current) === b.dataset.v));
   }
-  // Khi người khảo sát sửa một mục: nếu đang "Có gặp ND" thì mặc định nguồn = ND, ngược lại = Quan sát/Ước lượng
-  function touchSrc(field) {
-    const F = state.form;
-    // Giai đoạn sinh trưởng thường nhìn ruộng mà ghi → mặc định "Quan sát"; muốn ghi ND nói thì bấm 👨‍🌾
-    if (!F.src[field] || F.src[field] === 'D1') F.src[field] = F.farmerMet && field !== 'gd' ? 'ND' : 'UL';
-    renderSrc(field);
-    setDirty();
-  }
-  function renderSrc(field) {
-    const box = document.querySelector(`[data-src-for="${field}"]`);
-    if (!box) return;
-    const F = state.form;
-    const opts = ['ND', 'UL'];
-    if (field === 'ngaySa' || field === 'giong' || field === 'pp') opts.push('D1');
-    box.innerHTML = opts.map(o => `<button type="button" data-o="${o}" class="${F.src[field] === o ? 'on-' + o : ''}">${SRC_LABEL[o]}</button>`).join('');
-    box.querySelectorAll('button').forEach(b => b.onclick = () => {
-      F.src[field] = F.src[field] === b.dataset.o ? '' : b.dataset.o;
-      if (b.dataset.o === 'D1') restoreD1(field);
-      renderSrc(field);
-      setDirty();
-    });
-  }
-  function restoreD1(field) {
-    const d1 = PLOT_BY_MA.get(state.cur).d1;
-    const F = state.form;
-    if (field === 'ngaySa') { F.f.ngaySa = d1.ngaySa; $('fNgaySa').value = d1.ngaySa; updateLunar(); }
-    if (field === 'giong') { F.f.giong = d1.giong; $('fGiong').value = ''; markChips('giongChips', d1.giong); }
-    if (field === 'pp') { F.f.pp = d1.pp; markChips('ppChips', d1.pp); }
-  }
   function updateLunar() {
     const v = $('fNgaySa').value.trim();
     $('lunarText').textContent = formatLunarFromSolarStr(v) || '—';
     const sow = parseDMY(v), sv = parseDMY($('fSurveyTime').value);
     $('dasText').textContent = sow && sv ? `• ${Math.round((sv - sow) / 86400000)} ngày sau sạ` : '';
   }
+  function waterAvg(F) {
+    if (F.nuoc !== '1') return F.nuoc ? 0 : '';
+    const ws = [F.w1, F.w2, F.w3].filter(x => x !== '' && x != null).map(Number).filter(x => !isNaN(x));
+    return ws.length ? +(ws.reduce((a, b) => a + b, 0) / ws.length).toFixed(1) : '';
+  }
   function renderWater() {
     const F = state.form.f;
     markChips('waterChips', F.nuoc);
     $('waterLevelBox').hidden = F.nuoc !== '1';
-    const ws = [F.w1, F.w2, F.w3].map(Number).filter((x, i) => [F.w1, F.w2, F.w3][i] !== '' && !isNaN(x));
-    $('waterAvg').textContent = F.nuoc === '1' && ws.length ? `Mực nước TB: ${(ws.reduce((a, b) => a + b, 0) / ws.length).toFixed(1)} cm` : '';
+    const avg = waterAvg(F);
+    $('waterAvg').textContent = F.nuoc === '1' ? (avg !== '' ? `➡ Cột G: ${avg} cm` : 'Nhập 3 lần đo') : (F.nuoc ? '➡ Cột G: 0 (không ngập)' : '');
   }
-  function renderNd() {
-    const F = state.form;
-    markChips('ndChips', F.farmerMet === true ? '1' : F.farmerMet === false ? '0' : '');
-    $('ndBox').hidden = F.farmerMet !== true;
-  }
+  function renderNote() { $('notePreview').textContent = noteText(state.form.f); }
   function renderGpsCheck() {
     const g = state.form.gpsCheck;
     const el = $('gpsStatus');
@@ -745,35 +710,20 @@
     renderD1(p);
     renderGpsCheck();
     $('fSurveyTime').value = F.surveyTime;
-    renderNd();
-    $('fNdName').value = F.ndName || '';
-    $('fNdPhone').value = F.ndPhone || '';
-
-    chipGroup('stageChips', RICE_STAGES.map(s => s[0]), F.f.gd, v => { F.f.gd = Number(v); markChips('stageChips', v); touchSrc('gd'); },
+    chipGroup('stageChips', RICE_STAGES.map(s => s[0]), F.f.gd, v => { F.f.gd = Number(v); markChips('stageChips', v); setDirty(); },
       v => `${v} ${RICE_STAGES[v][1]}`);
     renderWater();
     ['w1', 'w2', 'w3'].forEach((k, i) => { $(`fW${i + 1}`).value = F.f[k]; });
     $('fNgaySa').value = F.f.ngaySa;
     updateLunar();
-    chipGroup('giongChips', VARIETIES, F.f.giong, v => { F.f.giong = v; $('fGiong').value = ''; markChips('giongChips', v); touchSrc('giong'); });
+    markChips('srcChips', F.f.nguonSa);
+    chipGroup('giongChips', VARIETIES, F.f.giong, v => { F.f.giong = v; $('fGiong').value = ''; markChips('giongChips', v); renderNote(); setDirty(); });
     $('fGiong').value = VARIETIES.includes(F.f.giong) ? '' : F.f.giong;
-    chipGroup('ppChips', METHODS, F.f.pp, v => { F.f.pp = v; markChips('ppChips', v); touchSrc('pp'); });
-    markChips('awdChips', F.f.awd);
-    $('fNgayRut').value = F.f.ngayRut;
-    $('fNgayBom').value = F.f.ngayBom;
-    $('fSoLanRut').value = F.f.soLanRut;
-    $('fThuHoach').value = F.f.thuHoach;
-    const pestBox = $('pestChips');
-    pestBox.innerHTML = PESTS.map(x => `<button type="button" class="chip${F.f.sauBenh.includes(x) ? ' selected' : ''}" data-v="${x}">${x}</button>`).join('');
-    pestBox.querySelectorAll('.chip').forEach(b => b.onclick = () => {
-      const i = F.f.sauBenh.indexOf(b.dataset.v);
-      if (i >= 0) F.f.sauBenh.splice(i, 1); else F.f.sauBenh.push(b.dataset.v);
-      b.classList.toggle('selected');
-      setDirty();
-    });
+    chipGroup('ppChips', METHODS, F.f.pp, v => { F.f.pp = v; markChips('ppChips', v); renderNote(); setDirty(); });
+    $('fNoteExtra').value = F.f.noteExtra || '';
+    renderNote();
+    markChips('rainChips', '');
     $('fThoiTiet').value = F.f.thoiTiet;
-    $('fGhiChu').value = F.f.ghiChu;
-    SRC_FIELDS.forEach(renderSrc);
     renderPhotos();
   }
 
@@ -806,16 +756,9 @@
     };
     $('btnNow').onclick = () => { $('fSurveyTime').value = fmtNow(); state.form.surveyTime = $('fSurveyTime').value; updateLunar(); setDirty(); };
     $('fSurveyTime').oninput = () => { state.form.surveyTime = $('fSurveyTime').value; updateLunar(); setDirty(); };
-    $('ndChips').querySelectorAll('.chip').forEach(b => b.onclick = () => {
-      state.form.farmerMet = b.dataset.v === '1';
-      renderNd();
-      setDirty();
-    });
-    $('fNdName').oninput = () => { state.form.ndName = $('fNdName').value; setDirty(); };
-    $('fNdPhone').oninput = () => { state.form.ndPhone = $('fNdPhone').value; setDirty(); };
     $('waterChips').querySelectorAll('.chip').forEach(b => b.onclick = () => { state.form.f.nuoc = b.dataset.v; renderWater(); setDirty(); });
     ['w1', 'w2', 'w3'].forEach((k, i) => { $(`fW${i + 1}`).oninput = () => { state.form.f[k] = $(`fW${i + 1}`).value; renderWater(); setDirty(); }; });
-    $('fNgaySa').oninput = () => { state.form.f.ngaySa = $('fNgaySa').value.trim(); updateLunar(); touchSrc('ngaySa'); };
+    $('fNgaySa').oninput = () => { state.form.f.ngaySa = $('fNgaySa').value.trim(); updateLunar(); setDirty(); };
     const doLunar = () => {
       const txt = $('fLunarIn').value;
       if (!txt.trim()) return;
@@ -825,20 +768,29 @@
       state.form.f.ngaySa = res.value;
       $('fLunarIn').value = '';
       $('fLunarLeap').checked = false;
+      // Nông dân nói ngày âm → mặc định nguồn là Gặp ND
+      state.form.f.nguonSa = 'Gặp ND';
+      markChips('srcChips', 'Gặp ND');
       updateLunar();
-      touchSrc('ngaySa');
-      toast(`🌙 Âm ${txt.trim()} → dương ${res.value}`);
+      setDirty();
+      toast(`🌙 Âm ${txt.trim()} → dương ${res.value} • Nguồn: Gặp ND`);
     };
     $('btnLunar').onclick = doLunar;
     $('fLunarIn').onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); doLunar(); } };
-    $('fGiong').oninput = () => { const v = $('fGiong').value.trim(); state.form.f.giong = v || 'Chưa biết'; markChips('giongChips', state.form.f.giong); touchSrc('giong'); };
-    $('awdChips').querySelectorAll('.chip').forEach(b => b.onclick = () => { state.form.f.awd = b.dataset.v; markChips('awdChips', b.dataset.v); touchSrc('awd'); });
-    $('fNgayRut').oninput = () => { state.form.f.ngayRut = $('fNgayRut').value.trim(); touchSrc('awd'); };
-    $('fNgayBom').oninput = () => { state.form.f.ngayBom = $('fNgayBom').value.trim(); touchSrc('awd'); };
-    $('fSoLanRut').oninput = () => { state.form.f.soLanRut = $('fSoLanRut').value.trim(); touchSrc('awd'); };
-    $('fThuHoach').oninput = () => { state.form.f.thuHoach = $('fThuHoach').value.trim(); touchSrc('thuHoach'); };
-    $('fThoiTiet').oninput = () => { state.form.f.thoiTiet = $('fThoiTiet').value; setDirty(); };
-    $('fGhiChu').oninput = () => { state.form.f.ghiChu = $('fGhiChu').value; setDirty(); };
+    $('srcChips').querySelectorAll('.chip').forEach(b => b.onclick = () => { state.form.f.nguonSa = b.dataset.v; markChips('srcChips', b.dataset.v); setDirty(); });
+    $('fGiong').oninput = () => { const v = $('fGiong').value.trim(); state.form.f.giong = v || 'Chưa biết'; markChips('giongChips', state.form.f.giong); renderNote(); setDirty(); };
+    $('fNoteExtra').oninput = () => { state.form.f.noteExtra = $('fNoteExtra').value.trim(); renderNote(); setDirty(); };
+    $('rainChips').querySelectorAll('.chip').forEach(b => b.onclick = () => {
+      const sv = parseDMY($('fSurveyTime').value) || new Date();
+      const d = new Date(sv);
+      if (b.dataset.v === 'yesterday') d.setDate(d.getDate() - 1);
+      const dStr = `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()}`;
+      state.form.f.thoiTiet = b.dataset.v === 'none' ? '' : `Mưa ngày ${dStr}`;
+      $('fThoiTiet').value = state.form.f.thoiTiet;
+      markChips('rainChips', b.dataset.v);
+      setDirty();
+    });
+    $('fThoiTiet').oninput = () => { state.form.f.thoiTiet = $('fThoiTiet').value; markChips('rainChips', ''); setDirty(); };
     $('btnSave').onclick = saveForm;
   }
 
@@ -886,9 +838,10 @@
   async function saveForm() {
     if (!state.surveyor) { await promptSurveyor(); if (!state.surveyor) return; }
     const F = state.form;
-    if (F.farmerMet == null) { toast('Chọn "Có gặp" hoặc "Không gặp" nông dân trước khi lưu', 'warn', 5000); document.querySelector('.nd-card').scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
-    if (F.f.gd == null) { toast('Chọn giai đoạn sinh trưởng', 'warn'); return; }
-    if (!F.f.nuoc) { toast('Chọn chế độ nước', 'warn'); return; }
+    if (F.f.gd == null) { toast('Cột E: chọn giai đoạn sinh trưởng', 'warn'); return; }
+    if (!F.f.nuoc) { toast('Cột F: chọn chế độ ngập nước', 'warn'); return; }
+    if (F.f.nuoc === '1' && waterAvg(F.f) === '') { toast('Cột G: nhập mực nước (đo 3 lần)', 'warn'); return; }
+    if (F.f.ngaySa && !F.f.nguonSa) { toast('Cột J: chọn nguồn ngày sạ', 'warn'); return; }
     if (F.f.ngaySa && !parseDMY(F.f.ngaySa)) { toast('Ngày sạ phải dạng dd/mm/yyyy', 'warn'); return; }
     F.f.ngaySa = F.f.ngaySa ? normDMY(F.f.ngaySa) : '';
     if (!F.gpsCheck) {
@@ -918,115 +871,44 @@
     refreshMapStyles();
     renderForm();
     const next = PLOTS.map(p => p.ma).filter(m => !state.recs.has(m));
-    modal(`✅ Đã lưu ${rec.ma}`, `<p>${rec.farmerMet ? '👨‍🌾 Có gặp nông dân.' : 'Không gặp nông dân.'} Đã cập nhật <b>${state.recs.size}/${PLOTS.length}</b> thửa.</p>`,
+    modal(`✅ Đã lưu ${rec.ma}`, `<p>Nguồn ngày sạ: <b>${esc(rec.f.nguonSa || 'trống')}</b>. Đã cập nhật <b>${state.recs.size}/${PLOTS.length}</b> thửa.</p>`,
       [{ label: 'Ở lại', cls: 'btn-outline' },
        { label: '🗺️ Về bản đồ', cls: 'btn-outline', onClick: () => switchTab('tab-map') },
        ...(next.length ? [{ label: '📋 Thửa tiếp', onClick: () => switchTab('tab-list') }] : [])]);
   }
 
-  // ---------- XUẤT EXCEL ----------
-  function stageLabel(code) {
-    const s = RICE_STAGES.find(x => x[0] === code);
-    return s ? `${s[0]} - ${s[1]}` : '';
-  }
-  function srcText(src, d1Src) {
-    if (src === 'ND') return 'Gặp ND';
-    if (src === 'UL') return 'Ước lượng/Quan sát';
-    if (src === 'D1') return `Giữ đợt 1 (${d1Src || 'không rõ'})`;
-    return '';
-  }
-  function buildRows(recs) {
-    return recs.map(r => {
-      const p = PLOT_BY_MA.get(r.ma), d1 = p.d1, f = r.f, s = r.src || {};
-      const ws = [f.w1, f.w2, f.w3].filter(x => x !== '' && x != null).map(Number).filter(x => !isNaN(x));
-      const wAvg = f.nuoc === '1' && ws.length ? +(ws.reduce((a, b) => a + b, 0) / ws.length).toFixed(1) : (f.nuoc === '1' ? '' : 0);
-      const changes = [];
-      if (f.ngaySa !== d1.ngaySa) changes.push(`Ngày sạ ${d1.ngaySa || 'trống'} → ${f.ngaySa || 'trống'}`);
-      if (f.giong !== d1.giong) changes.push(`Giống ${d1.giong} → ${f.giong}`);
-      if (f.pp !== d1.pp) changes.push(`PP ${d1.pp || '?'} → ${f.pp}`);
-      const g = r.gpsCheck;
-      const photoNames = PHOTO_TYPES.map(([k]) => (r.photos[k] ? r.photos[k].fileName : ''));
-      return {
-        // --- Các cột theo mẫu phiếu StarFarm NISAR ---
-        'STT (GPS)': r.ma,
-        'X': p.lon,
-        'Y': p.lat,
-        'Ngày và giờ khảo sát (dd/mm/yy hh:mm)': r.surveyTime,
-        'Giai đoạn sinh trưởng': f.gd,
-        'Chế độ ngập nước': f.nuoc,
-        'Chiều cao mực nước (cm, trung bình 3 lần đo)': wAvg,
-        'Ngày sạ/cấy (dd/mm/yyyy)': f.ngaySa,
-        'Ghi chú - Note (giống lúa và phương pháp sạ/cấy)': `${f.giong || 'Chưa biết'} - ${f.pp || 'Chưa biết'}${f.sauBenh.length ? ` (${f.sauBenh.join(', ')})` : ''}`,
-        'Nguồn ngày sạ (Ước lượng / Gặp ND / phiếu giấy)': srcText(s.ngaySa, d1.nguonSa),
-        'Ghi chú thời tiết': f.thoiTiet,
-        // --- Cột bổ sung đợt 2 ---
-        'Đợt khảo sát': ROUND,
-        'Diện tích thửa (ha)': p.dt_ha,
-        'Giai đoạn (tên)': stageLabel(f.gd),
-        'Ngày sạ âm lịch (dd/mm ÂL)': formatLunarFromSolarStr(f.ngaySa).replace(' ÂL', ''),
-        'Số ngày sau sạ (NSS)': (() => { const a = parseDMY(f.ngaySa), b = parseDMY(r.surveyTime); return a && b ? Math.round((b - a) / 86400000) : ''; })(),
-        'Độ tin cậy ngày sạ': f.ngaySa ? confidence(s.ngaySa, d1.nguonSa) : 'Thấp',
-        'Giống lúa': f.giong,
-        'Độ tin cậy giống': f.giong && f.giong !== 'Chưa biết' ? confidence(s.giong, d1.nguonSa) : 'Thấp',
-        'Phương pháp sạ/cấy': f.pp,
-        'Độ tin cậy phương pháp': f.pp ? confidence(s.pp, d1.nguonSa) : 'Thấp',
-        'Mực nước lần 1/2/3 (cm)': f.nuoc === '1' ? [f.w1, f.w2, f.w3].join(' / ') : '',
-        'AWD (tưới ướt khô xen kẽ)': f.awd,
-        'Ngày rút nước gần nhất': f.ngayRut,
-        'Ngày vô nước gần nhất': f.ngayBom,
-        'Số lần rút nước từ đầu vụ': f.soLanRut,
-        'Độ tin cậy AWD': f.awd ? confidence(s.awd) : 'Thấp',
-        'Dự kiến ngày thu hoạch': f.thuHoach,
-        'Độ tin cậy ngày thu hoạch': f.thuHoach ? confidence(s.thuHoach) : '',
-        'Sâu bệnh': f.sauBenh.join(', '),
-        'Ghi chú thêm': f.ghiChu,
-        'Gặp nông dân': r.farmerMet ? 'Có' : 'Không',
-        'Tên nông dân': r.farmerMet ? r.ndName || '' : '',
-        'SĐT nông dân': r.farmerMet ? r.ndPhone || '' : '',
-        'Kiểm tra vị trí': g ? (g.inside ? 'Trong thửa' : `Ngoài thửa ${g.dist} m${g.inOther ? ' (ở ' + g.inOther + ')' : ''}`) : 'Chưa kiểm tra',
-        'GPS_X đứng đo': g ? g.lon : '',
-        'GPS_Y đứng đo': g ? g.lat : '',
-        'GPS sai số (m)': g ? g.acc : '',
-        'Đợt 1 - Giai đoạn': d1.gd != null ? d1.gd : d1.gdText,
-        'Đợt 1 - Ngày sạ': d1.ngaySa,
-        'Đợt 1 - Nguồn ngày sạ': d1.nguonSa,
-        'Thay đổi so với đợt 1': changes.join('; '),
-        'Người khảo sát': r.surveyor,
-        'Mã người KS': surveyorCode(r.surveyor),
-        'Ảnh Tổng quan': photoNames[0],
-        'Ảnh Cận 1': photoNames[1],
-        'Ảnh Cận 2': photoNames[2]
-      };
-    });
+  // ---------- XUẤT EXCEL: đúng 11 cột A–K của phiếu ----------
+  function rowValues(r) {
+    const p = PLOT_BY_MA.get(r.ma), f = r.f;
+    return [
+      r.ma,                       // A STT (GPS)
+      p.lon,                      // B X (giữ đợt 1)
+      p.lat,                      // C Y (giữ đợt 1)
+      r.surveyTime,               // D
+      f.gd,                       // E
+      f.nuoc === '' ? '' : Number(f.nuoc), // F
+      waterAvg(f),                // G
+      f.ngaySa,                   // H
+      noteText(f),                // I
+      f.ngaySa ? f.nguonSa : '',  // J
+      f.thoiTiet || ''            // K
+    ];
   }
   function sortedRecs(list) {
     return list.slice().sort((a, b) => a.ma.localeCompare(b.ma, undefined, { numeric: true }));
   }
+  function sheetFor(recs) {
+    const ws = XLSX.utils.aoa_to_sheet([FORM_HEADERS, ...recs.map(rowValues)]);
+    ws['!cols'] = COL_WIDTHS.map(w => ({ wch: w }));
+    return ws;
+  }
   function xlsxBuffer(recs) {
     const wb = XLSX.utils.book_new();
-    const ws = XLSX.utils.json_to_sheet(buildRows(recs));
-    ws['!cols'] = Object.keys(buildRows(recs.slice(0, 1))[0] || {}).map(k => ({ wch: Math.min(40, Math.max(10, k.length)) }));
-    XLSX.utils.book_append_sheet(wb, ws, 'DongThap_Dot2');
+    XLSX.utils.book_append_sheet(wb, sheetFor(recs), 'Lua');
     return XLSX.write(wb, { type: 'array', bookType: 'xlsx' });
   }
   function csvString(recs) {
-    return '﻿' + XLSX.utils.sheet_to_csv(XLSX.utils.json_to_sheet(buildRows(recs)));
-  }
-  function geojsonString(recs) {
-    const rows = new Map(buildRows(recs).map(r => [r['STT (GPS)'], r]));
-    return JSON.stringify({
-      type: 'FeatureCollection',
-      features: PLOTS.map(p => ({
-        type: 'Feature',
-        properties: { ma: p.ma, dt_ha: p.dt_ha, ...(rows.get(p.ma) || { 'Đợt khảo sát': 'chưa cập nhật' }) },
-        geometry: { type: 'Polygon', coordinates: p.rings }
-      }))
-    });
-  }
-  function kmlString(recs) {
-    const done = new Set(recs.map(r => r.ma));
-    const pm = PLOTS.map(p => `<Placemark><name>${p.ma}</name><description>${done.has(p.ma) ? 'Đã cập nhật đợt 2' : 'Chưa cập nhật'}</description><Polygon><outerBoundaryIs><LinearRing><coordinates>${p.rings[0].map(c => c.join(',')).join(' ')}</coordinates></LinearRing></outerBoundaryIs></Polygon></Placemark>`).join('');
-    return `<?xml version="1.0" encoding="UTF-8"?><kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>Đồng Tháp đợt 2</name>${pm}</Document></kml>`;
+    return '\ufeff' + XLSX.utils.sheet_to_csv(sheetFor(recs));
   }
   const dataUrlBytes = (u) => { const b = atob(u.split(',')[1]); const a = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) a[i] = b.charCodeAt(i); return a; };
   function addPhotos(zip, recs) {
@@ -1036,7 +918,7 @@
       if (ph && ph.stamped) folder.file(ph.fileName, dataUrlBytes(ph.stamped), { compression: 'STORE' });
     }));
   }
-  const prefixFor = (recs) => `KhaoSatLua_Dot2_DT_${surveyorCode(state.surveyor)}_${fileStamp()}_${recs.length}thua`;
+  const prefixFor = (recs) => `KhaoSatLua_Dot2_DT_${surveyorCode(state.surveyor)}_${fileStamp()}_${recs.length}diem`;
   const rangeTag = (recs) => { const s = sortedRecs(recs); return s.length === 1 ? s[0].ma : `${s[0].ma}-${s[s.length - 1].ma}`; };
   function download(blob, name) {
     const a = document.createElement('a');
@@ -1153,14 +1035,14 @@
   }
   function renderExportSummary() {
     const all = Array.from(state.recs.values());
-    const nd = all.filter(r => r.farmerMet);
+    const nd = all.filter(r => r.f.nguonSa === 'Gặp ND');
     const pend = all.filter(r => !isSynced(r));
-    const hiSow = PLOTS.filter(p => { const r = state.recs.get(p.ma); return r ? (r.src.ngaySa === 'ND' || (r.src.ngaySa === 'D1' && p.d1.nguonSa === 'Gặp ND')) : p.d1.nguonSa === 'Gặp ND'; }).length;
+    const hiSow = PLOTS.filter(p => { const r = state.recs.get(p.ma); return (r ? r.f.nguonSa : p.d1.nguonSa) === 'Gặp ND'; }).length;
     const outside = all.filter(r => r.gpsCheck && !r.gpsCheck.inside).map(r => r.ma);
     const noCheck = all.filter(r => !r.gpsCheck).map(r => r.ma);
     $('exportSummary').innerHTML = `
-      <div>🌾 Đã cập nhật: <b>${all.length}/${PLOTS.length}</b> thửa • 👨‍🌾 Gặp nông dân: <b>${nd.length}</b></div>
-      <div>🌱 Ngày sạ tin cậy cao (gặp ND): <b>${hiSow}/${PLOTS.length}</b> thửa</div>
+      <div>🌾 Đã cập nhật: <b>${all.length}/${PLOTS.length}</b> thửa • 👨‍🌾 Ngày sạ hỏi ND đợt 2: <b>${nd.length}</b></div>
+      <div>🌱 Ngày sạ tin cậy cao (Gặp ND, tính cả đợt 1): <b>${hiSow}/${PLOTS.length}</b> thửa</div>
       <div>☁️ Chưa nộp: <b>${pend.length}</b>${pend.length ? ` (${sortedRecs(pend).map(r => r.ma).join(', ')})` : ''}</div>
       ${outside.length ? `<div style="color:#fca5a5">⚠️ GPS ngoài thửa: ${outside.join(', ')}</div>` : ''}
       ${noCheck.length ? `<div style="color:#fdba74">• Chưa kiểm tra GPS: ${noCheck.join(', ')}</div>` : ''}`;
@@ -1202,8 +1084,6 @@
       const zip = new JSZip();
       const pf = prefixFor(recs);
       zip.file(`${pf}.xlsx`, xlsxBuffer(recs));
-      zip.file(`${pf}_ThuaDot2.geojson`, geojsonString(recs));
-      zip.file(`${pf}_ThuaDot2.kml`, kmlString(recs));
       addPhotos(zip, recs);
       download(await zip.generateAsync({ type: 'blob', compression: 'DEFLATE' }), `${pf}.zip`);
     };
