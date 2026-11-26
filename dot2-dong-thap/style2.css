@@ -50,6 +50,8 @@ textarea.input { resize: vertical; }
 .btn-yellow { background: var(--yellow); color: #1c1917; }
 .btn-blue { background: var(--blue); color: #fff; }
 .btn-outline { background: transparent; color: #e2e8f0; border: 1.5px solid #64748b; }
+.btn-red-outline { background: transparent; color: #fca5a5; border: 1.5px solid #dc2626; }
+.btn-red { background: #dc2626; color: #fff; }
 .btn-block { display: flex; width: 100%; margin-top: 8px; }
 .btn-lg { padding: 13px; font-size: 1rem; }
 .row-btns { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }

@@ -350,6 +350,21 @@
     });
   }
 
+  function dbDel(ma) {
+    return new Promise((res, rej) => {
+      const q = state.db.transaction('rec', 'readwrite').objectStore('rec').delete(ma);
+      q.onsuccess = () => res();
+      q.onerror = () => rej(q.error);
+    });
+  }
+  function dbClear() {
+    return new Promise((res, rej) => {
+      const q = state.db.transaction('rec', 'readwrite').objectStore('rec').clear();
+      q.onsuccess = () => res();
+      q.onerror = () => rej(q.error);
+    });
+  }
+
   // ---------- TRẠNG THÁI THỬA ----------
   function plotStatus(ma) {
     const r = state.recs.get(ma);
@@ -703,6 +718,8 @@
     $('fMa').textContent = p.ma;
     $('saveMa').textContent = p.ma;
     $('fArea').textContent = `${p.dt_ha} ha`;
+    $('delMa').textContent = p.ma;
+    $('btnDelRec').hidden = !state.recs.has(p.ma);
     const st = STATUS_STYLE[plotStatus(p.ma)];
     $('fStatus').className = 'badge ' + st.badge;
     $('fStatus').textContent = st.label;
@@ -875,6 +892,46 @@
       [{ label: 'Ở lại', cls: 'btn-outline' },
        { label: '🗺️ Về bản đồ', cls: 'btn-outline', onClick: () => switchTab('tab-map') },
        ...(next.length ? [{ label: '📋 Thửa tiếp', onClick: () => switchTab('tab-list') }] : [])]);
+  }
+
+  // ---------- XÓA PHIẾU (dữ liệu thử / lưu nhầm) ----------
+  // Chỉ xóa trên máy này. Dữ liệu đã nộp lên kho chung giữ nguyên.
+  const syncNote = (n) => n ? `<p style="color:#fdba74">⚠️ ${n} phiếu đã <b>nộp về kho chung</b>. Xóa ở đây không xóa bản đã nộp; báo người quản lý dữ liệu nếu cần xóa trên kho.</p>` : '';
+  async function deleteCurrent() {
+    const ma = state.cur;
+    const rec = ma && state.recs.get(ma);
+    if (!rec) return;
+    const ok = await ask(`Xóa phiếu ${ma}?`, `<p>Xóa phiếu đã lưu (cả ảnh) của thửa <b>${ma}</b> trên máy này. Thửa sẽ trở về <b>Chưa đi</b>. Không hoàn tác được.</p>${syncNote(isSynced(rec) ? 1 : 0)}`, '🗑️ Xóa', 'Thôi');
+    if (!ok) return;
+    try { await dbDel(ma); } catch (e) { modal('❌ Chưa xóa được', `<p>${esc(e.message || e)}</p>`); return; }
+    state.recs.delete(ma);
+    state.form = emptyForm(PLOT_BY_MA.get(ma));
+    state.dirty = false;
+    renderProgress();
+    refreshMapStyles();
+    renderForm();
+    toast(`Đã xóa phiếu ${ma}`);
+  }
+  async function deleteAll() {
+    const all = Array.from(state.recs.values());
+    if (!all.length) { toast('Trên máy chưa có phiếu nào', 'warn'); return; }
+    const synced = all.filter(isSynced).length;
+    const ok = await new Promise(res => {
+      modal('🗑️ Xóa toàn bộ phiếu?', `<p>Xóa <b>${all.length}</b> phiếu (cả ảnh) trên máy này: ${sortedRecs(all).map(r => r.ma).join(', ')}. Không hoàn tác được.</p>${syncNote(synced)}
+        <p>Gõ <b>XOA</b> để xác nhận:</p><input type="text" id="delConfirm" class="input" autocomplete="off" />`, [
+        { label: 'Thôi', cls: 'btn-outline', onClick: () => res(false) },
+        { label: '🗑️ Xóa hết', cls: 'btn-red', onClick: () => res((document.getElementById('delConfirm').value || '').trim().toUpperCase() === 'XOA') }
+      ]);
+      setTimeout(() => document.getElementById('delConfirm')?.focus(), 50);
+    });
+    if (!ok) { toast('Chưa xóa (chưa gõ XOA)', 'warn'); return; }
+    try { await dbClear(); } catch (e) { modal('❌ Chưa xóa được', `<p>${esc(e.message || e)}</p>`); return; }
+    state.recs.clear();
+    if (state.cur) { state.form = emptyForm(PLOT_BY_MA.get(state.cur)); state.dirty = false; renderForm(); }
+    renderProgress();
+    refreshMapStyles();
+    renderExportSummary();
+    toast(`Đã xóa ${all.length} phiếu trên máy`);
   }
 
   // ---------- XUẤT EXCEL: đúng 11 cột A–K của phiếu ----------
@@ -1078,6 +1135,8 @@
     });
     bindForm();
     $('btnUpload').onclick = upload;
+    $('btnDelRec').onclick = deleteCurrent;
+    $('btnDelAll').onclick = deleteAll;
     $('btnZip').onclick = async () => {
       const recs = sortedRecs(Array.from(state.recs.values()));
       if (!recs.length) { toast('Chưa lưu thửa nào', 'warn'); return; }

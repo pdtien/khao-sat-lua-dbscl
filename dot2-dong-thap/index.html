@@ -7,7 +7,7 @@
   <title>Khảo Sát Lúa Đồng Tháp • Đợt 2</title>
   <link rel="icon" href="../icons/icon-192.png" />
   <link rel="stylesheet" href="../vendor/leaflet.css" />
-  <link rel="stylesheet" href="./style2.css?v=2.1" />
+  <link rel="stylesheet" href="./style2.css?v=2.2" />
 </head>
 <body>
   <header class="top">
@@ -153,6 +153,7 @@
         <div class="save-bar">
           <button type="button" id="btnSave" class="btn btn-yellow btn-block btn-lg">💾 LƯU THỬA <span id="saveMa"></span></button>
         </div>
+        <button type="button" id="btnDelRec" class="btn btn-red-outline btn-block" hidden>🗑️ Xóa phiếu đã lưu của thửa <span id="delMa"></span></button>
       </div>
     </section>
 
@@ -178,6 +179,11 @@
         <button type="button" id="btnZip" class="btn btn-outline btn-block">💾 Lưu gói .ZIP</button>
         <button type="button" id="btnExcel" class="btn btn-outline btn-block">📊 Chỉ tải file Excel</button>
       </div>
+      <div class="card">
+        <div class="card-title">🗑️ Xóa dữ liệu thử</div>
+        <div class="small muted">Xóa phiếu và ảnh đã lưu trên máy này (ví dụ dữ liệu nhập thử trước khi đi). Dữ liệu đã nộp về kho chung không bị xóa. Muốn xóa 1 thửa: mở thửa đó ở tab Phiếu rồi bấm “Xóa phiếu”.</div>
+        <button type="button" id="btnDelAll" class="btn btn-red-outline btn-block">🗑️ Xóa toàn bộ phiếu trên máy</button>
+      </div>
     </section>
   </main>
 
@@ -195,6 +201,6 @@
   <script src="../vendor/jszip.min.js"></script>
   <script src="../vendor/xlsx.full.min.js"></script>
   <script src="./data/dt_dot1.js?v=2.1"></script>
-  <script src="./app2.js?v=2.1"></script>
+  <script src="./app2.js?v=2.2"></script>
 </body>
 </html>
