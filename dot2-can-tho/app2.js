@@ -1,15 +1,19 @@
-/* App khảo sát lúa Cần Thơ — ĐỢT 2
- * Quay lại đúng 50 thửa đã chốt ở đợt 1 để cập nhật thông tin.
+/* App khảo sát lúa theo đợt (đợt 2, 3, … đến hết vụ Đông Xuân)
+ * Tỉnh, số đợt, ranh thửa và số liệu đợt trước nằm trong data/plots.js (window.KSL_CFG),
+ * sinh bằng tools/tao_du_lieu_dot.py. Quay lại đúng các thửa đã chốt để cập nhật thông tin.
  * Nguyên tắc tin cậy: thông tin hỏi trực tiếp nông dân (👨‍🌾) = CAO;
- * quan sát/ước lượng (👁) = TRUNG BÌNH; giữ từ đợt 1 = theo nguồn đợt 1; trống = THẤP.
+ * quan sát/ước lượng (👁) = TRUNG BÌNH; giữ từ đợt trước = theo nguồn đợt trước; trống = THẤP.
  */
 (function () {
   'use strict';
 
-  const ROUND = 2;
-  const DB_NAME = 'KSL_CanTho_Dot2_v1';
+  const CFG = window.KSL_CFG || {};
+  const ROUND = CFG.dot || 2;
+  const PREV = CFG.dotTruoc || (ROUND - 1);
+  const TINH = CFG.maTinh || 'XX';
+  const DB_NAME = CFG.dbName || `KSL_${TINH}_Dot${ROUND}_v1`;
   const DEFAULT_GAS_URL = 'https://script.google.com/macros/s/AKfycbxm1wvub6wh1WH3Mg3-dqgBsOHWOsrdcNu8fNjvha2-2vfcTZqClMVUy6e-U730KV666w/exec';
-  const PLOTS = (window.CT_DOT1_PLOTS || []).slice();
+  const PLOTS = (CFG.plots || []).slice();
   const PLOT_BY_MA = new Map(PLOTS.map(p => [p.ma, p]));
 
   const RICE_STAGES = [
@@ -20,7 +24,7 @@
   const VARIETIES = ['Chưa biết', 'OM18', 'OM5451', 'OM5454', 'Đài Thơm 8', 'OM380', 'ST25', 'ST24', 'IR50404', 'Jasmine 85'];
   const METHODS = ['Drone', 'Sạ hàng', 'Sạ lan', 'Cấy', 'Chưa biết'];
   const PHOTO_TYPES = [['TongQuan', 'Tổng quan'], ['Can1', 'Cận 1'], ['Can2', 'Cận 2']];
-  const FORM_HEADERS = window.CT_FORM_HEADERS || ['STT\n(GPS)', 'X', 'Y', 'Ngày và giờ khảo sát\n(dd/mm/yy hh:mm)', 'Giai đoạn sinh trưởng', 'Chế độ ngập nước', 'Chiều cao mực nước (cm, trung bình 3 lần đo)', 'Ngày sạ/cấy\nsowing/transplanting date (if any)\ndd/mm/yy', 'Ghi chú -Note (giống lúa và phương pháp sạ/cấy)', 'Nguồn ngày sạ\n(Ước lượng / Gặp ND / phiếu giấy)', 'Ghi chú thời tiết'];
+  const FORM_HEADERS = CFG.headers || ['STT\n(GPS)', 'X', 'Y', 'Ngày và giờ khảo sát\n(dd/mm/yy hh:mm)', 'Giai đoạn sinh trưởng', 'Chế độ ngập nước', 'Chiều cao mực nước (cm, trung bình 3 lần đo)', 'Ngày sạ/cấy\nsowing/transplanting date (if any)\ndd/mm/yy', 'Ghi chú -Note (giống lúa và phương pháp sạ/cấy)', 'Nguồn ngày sạ\n(Ước lượng / Gặp ND / phiếu giấy)', 'Ghi chú thời tiết'];
   const COL_WIDTHS = [14, 12, 13, 18, 48, 19, 16, 20, 26, 22, 32];
 
   const state = {
@@ -834,7 +838,7 @@
       ctx.fillRect(0, h - bh, w, bh);
       ctx.fillStyle = '#ffffff';
       ctx.font = `bold ${Math.round(24 * s)}px sans-serif`;
-      ctx.fillText(`ĐỢT 2 • ${p.ma} • KS: ${state.surveyor || '?'} • ${state.form.surveyTime}`, Math.round(12 * s), h - bh + Math.round(30 * s));
+      ctx.fillText(`ĐỢT ${ROUND} • ${p.ma} • KS: ${state.surveyor || '?'} • ${state.form.surveyTime}`, Math.round(12 * s), h - bh + Math.round(30 * s));
       ctx.fillStyle = '#fde047';
       ctx.font = `bold ${Math.round(20 * s)}px sans-serif`;
       const gpsTxt = g ? `GPS ${g.lon.toFixed(6)}, ${g.lat.toFixed(6)} (±${g.acc}m, ${g.inside ? 'trong thửa' : 'ngoài thửa ' + g.dist + 'm'})` : `Tâm thửa ${p.lon.toFixed(6)}, ${p.lat.toFixed(6)}`;
@@ -842,7 +846,7 @@
       const stamped = c.toDataURL('image/jpeg', 0.84);
       c.width = c.height = 0;
       const sc = surveyorCode(state.surveyor);
-      state.form.photos[key] = { stamped, fileName: `Dot2_${p.ma}_${sc}_${key}.jpg` };
+      state.form.photos[key] = { stamped, fileName: `Dot${ROUND}_${p.ma}_${sc}_${key}.jpg` };
       setDirty();
       renderPhotos();
       toast(`📸 Đã đóng dấu ảnh ${key} (${Math.round(stamped.length * 0.75 / 1024)} KB)`);
@@ -939,8 +943,8 @@
     const p = PLOT_BY_MA.get(r.ma), f = r.f;
     return [
       r.ma,                       // A STT (GPS)
-      p.lon,                      // B X (giữ đợt 1)
-      p.lat,                      // C Y (giữ đợt 1)
+      p.lon,                      // B X (giữ như đợt trước)
+      p.lat,                      // C Y (giữ như đợt trước)
       r.surveyTime,               // D
       f.gd,                       // E
       f.nuoc === '' ? '' : Number(f.nuoc), // F
@@ -975,7 +979,7 @@
       if (ph && ph.stamped) folder.file(ph.fileName, dataUrlBytes(ph.stamped), { compression: 'STORE' });
     }));
   }
-  const prefixFor = (recs) => `KhaoSatLua_Dot2_CT_${surveyorCode(state.surveyor)}_${fileStamp()}_${recs.length}diem`;
+  const prefixFor = (recs) => `KhaoSatLua_Dot${ROUND}_${TINH}_${surveyorCode(state.surveyor)}_${fileStamp()}_${recs.length}diem`;
   const rangeTag = (recs) => { const s = sortedRecs(recs); return s.length === 1 ? s[0].ma : `${s[0].ma}-${s[s.length - 1].ma}`; };
   function download(blob, name) {
     const a = document.createElement('a');
@@ -1098,8 +1102,8 @@
     const outside = all.filter(r => r.gpsCheck && !r.gpsCheck.inside).map(r => r.ma);
     const noCheck = all.filter(r => !r.gpsCheck).map(r => r.ma);
     $('exportSummary').innerHTML = `
-      <div>🌾 Đã cập nhật: <b>${all.length}/${PLOTS.length}</b> thửa • 👨‍🌾 Ngày sạ hỏi ND đợt 2: <b>${nd.length}</b></div>
-      <div>🌱 Ngày sạ tin cậy cao (Gặp ND, tính cả đợt 1): <b>${hiSow}/${PLOTS.length}</b> thửa</div>
+      <div>🌾 Đã cập nhật: <b>${all.length}/${PLOTS.length}</b> thửa • 👨‍🌾 Ngày sạ hỏi ND đợt ${ROUND}: <b>${nd.length}</b></div>
+      <div>🌱 Ngày sạ tin cậy cao (Gặp ND, tính cả các đợt trước): <b>${hiSow}/${PLOTS.length}</b> thửa</div>
       <div>☁️ Chưa nộp: <b>${pend.length}</b>${pend.length ? ` (${sortedRecs(pend).map(r => r.ma).join(', ')})` : ''}</div>
       ${outside.length ? `<div style="color:#fca5a5">⚠️ GPS ngoài thửa: ${outside.join(', ')}</div>` : ''}
       ${noCheck.length ? `<div style="color:#fdba74">• Chưa kiểm tra GPS: ${noCheck.join(', ')}</div>` : ''}`;
@@ -1122,7 +1126,13 @@
 
   // ---------- KHỞI ĐỘNG ----------
   async function boot() {
-    if (!PLOTS.length) { document.body.innerHTML = '<p style="padding:20px">Không tải được dữ liệu thửa đợt 1.</p>'; return; }
+    if (!PLOTS.length) { document.body.innerHTML = '<p style="padding:20px">Không tải được dữ liệu thửa (data/plots.js).</p>'; return; }
+    // Nhãn theo tỉnh / đợt
+    document.title = `Khảo Sát Lúa ${CFG.tenTinh || ''} • Đợt ${ROUND}`;
+    document.querySelectorAll('.js-dot').forEach(e => { e.textContent = ROUND; });
+    document.querySelectorAll('.js-dot-truoc').forEach(e => { e.textContent = PREV; });
+    document.querySelectorAll('.js-tinh').forEach(e => { e.textContent = CFG.tenTinh || ''; });
+    document.querySelectorAll('.js-so-thua').forEach(e => { e.textContent = PLOTS.length; });
     await dbOpen();
     (await dbAll()).forEach(r => state.recs.set(r.ma, r));
     $('surveyorLabel').textContent = state.surveyor || 'Nhập tên';
