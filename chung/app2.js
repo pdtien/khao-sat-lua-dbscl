@@ -1,15 +1,49 @@
-/* App khảo sát lúa Đồng Tháp — ĐỢT 2
- * Quay lại đúng 50 thửa đã chốt ở đợt 1 để cập nhật thông tin.
+/* App khảo sát lúa theo đợt (đợt 2, 3, … đến hết vụ Đông Xuân)
+ * Tỉnh, số đợt, ranh thửa và số liệu đợt trước nằm trong data/plots.js (window.KSL_CFG),
+ * sinh bằng tools/tao_du_lieu_dot.py. Quay lại đúng các thửa đã chốt để cập nhật thông tin.
  * Nguyên tắc tin cậy: thông tin hỏi trực tiếp nông dân (👨‍🌾) = CAO;
- * quan sát/ước lượng (👁) = TRUNG BÌNH; giữ từ đợt 1 = theo nguồn đợt 1; trống = THẤP.
+ * quan sát/ước lượng (👁) = TRUNG BÌNH; giữ từ đợt trước = theo nguồn đợt trước; trống = THẤP.
  */
 (function () {
   'use strict';
 
-  const ROUND = 2;
-  const DB_NAME = 'KSL_DongThap_Dot2_v1';
+  // ---------- TỈNH, CÁC ĐỢT, SỐ LIỆU ĐÃ CHỐT ----------
+  // data/plots.js: ranh thửa + số liệu các đợt đã chốt và phát hành (CFG.chot[đợt][mã thửa]).
+  // Máy còn giữ các đợt chốt trên chính máy / nhập từ file Excel (localStorage), ghi đè lên bản phát hành.
+  const CFG = window.KSL_CFG || {};
+  const TINH = CFG.maTinh || 'XX';
+  const DOT_MIN = CFG.dotDau || 2, DOT_MAX = CFG.dotCuoi || 9;
+  const CHOT_KEY = (r) => `ksl_chot_${TINH}_${r}`;
+  const ROUND_KEY = `ksl_dot_${TINH}`;
+  function readLocalChot(r) { try { return JSON.parse(localStorage.getItem(CHOT_KEY(r)) || 'null'); } catch (_) { return null; } }
+  function loadChot() {
+    const out = {};
+    for (let r = 1; r <= DOT_MAX; r++) {
+      const pub = (CFG.chot || {})[r] || null, loc = readLocalChot(r);
+      if (pub || loc) out[r] = { rows: Object.assign({}, pub || {}, (loc && loc.rows) || {}), pub: !!pub, loc };
+    }
+    return out;
+  }
+  const CHOT = loadChot();
+  const LAST_CHOT = Math.max(0, ...Object.keys(CHOT).map(Number));
+  function pickRound() {
+    const q = Number(new URLSearchParams(location.search).get('dot'));
+    let saved = 0; try { saved = Number(localStorage.getItem(ROUND_KEY)) || 0; } catch (_) {}
+    const r = q || Math.max(saved, LAST_CHOT + 1);
+    return Math.min(DOT_MAX, Math.max(DOT_MIN, r));
+  }
+  const ROUND = pickRound();
+  try { localStorage.setItem(ROUND_KEY, ROUND); } catch (_) {}
+  const PREV = ROUND - 1;
+  const DB_NAME = (CFG.dbNames || {})[ROUND] || `KSL_${TINH}_Dot${ROUND}_v1`;
+  const EMPTY_D = { ngayKS: '', gd: null, gdText: '', nuoc: '', mucNuoc: '', ngaySa: '', nguonSa: '', giong: 'Chưa biết', pp: '', sauBenh: '', ghiChu: '', thoiTiet: '' };
   const DEFAULT_GAS_URL = 'https://script.google.com/macros/s/AKfycbxm1wvub6wh1WH3Mg3-dqgBsOHWOsrdcNu8fNjvha2-2vfcTZqClMVUy6e-U730KV666w/exec';
-  const PLOTS = (window.DT_DOT1_PLOTS || []).slice();
+  // Số liệu tham khảo của mỗi thửa = đợt gần nhất (trước đợt đang làm) có số liệu của thửa đó
+  const PLOTS = (CFG.plots || []).map(p => {
+    let d = null, dDot = null;
+    for (let r = 1; r < ROUND; r++) if (CHOT[r] && CHOT[r].rows[p.ma]) { d = CHOT[r].rows[p.ma]; dDot = r; }
+    return Object.assign({}, p, { d1: Object.assign({}, EMPTY_D, d || {}), d1Dot: dDot });
+  });
   const PLOT_BY_MA = new Map(PLOTS.map(p => [p.ma, p]));
 
   const RICE_STAGES = [
@@ -17,10 +51,10 @@
     [5, 'Phân đòng'], [6, 'Làm đòng'], [7, 'Trổ cờ'], [8, 'Trổ bông'], [9, 'Ngậm sữa'],
     [10, 'Chín sữa'], [11, 'Đỏ đuôi'], [12, 'Chín'], [13, 'Đã thu hoạch']
   ];
-  const VARIETIES = ['Chưa biết', 'OM18', 'OM5451', 'Đài Thơm 8', 'OM380', 'ST25', 'ST24', 'IR50404', 'Jasmine 85'];
+  const VARIETIES = ['Chưa biết', 'OM18', 'OM5451', 'OM5454', 'Đài Thơm 8', 'OM380', 'ST25', 'ST24', 'IR50404', 'Jasmine 85'];
   const METHODS = ['Drone', 'Sạ hàng', 'Sạ lan', 'Cấy', 'Chưa biết'];
   const PHOTO_TYPES = [['TongQuan', 'Tổng quan'], ['Can1', 'Cận 1'], ['Can2', 'Cận 2']];
-  const FORM_HEADERS = window.DT_FORM_HEADERS || ['STT\n(GPS)', 'X', 'Y', 'Ngày và giờ khảo sát\n(dd/mm/yy hh:mm)', 'Giai đoạn sinh trưởng', 'Chế độ ngập nước', 'Chiều cao mực nước (cm, trung bình 3 lần đo)', 'Ngày sạ/cấy\nsowing/transplanting date (if any)\ndd/mm/yy', 'Ghi chú -Note (giống lúa và phương pháp sạ/cấy)', 'Nguồn ngày sạ\n(Ước lượng / Gặp ND / phiếu giấy)', 'Ghi chú thời tiết'];
+  const FORM_HEADERS = CFG.headers || ['STT\n(GPS)', 'X', 'Y', 'Ngày và giờ khảo sát\n(dd/mm/yy hh:mm)', 'Giai đoạn sinh trưởng', 'Chế độ ngập nước', 'Chiều cao mực nước (cm, trung bình 3 lần đo)', 'Ngày sạ/cấy\nsowing/transplanting date (if any)\ndd/mm/yy', 'Ghi chú -Note (giống lúa và phương pháp sạ/cấy)', 'Nguồn ngày sạ\n(Ước lượng / Gặp ND / phiếu giấy)', 'Ghi chú thời tiết'];
   const COL_WIDTHS = [14, 12, 13, 18, 48, 19, 16, 20, 26, 22, 32];
 
   const state = {
@@ -558,7 +592,7 @@
     document.querySelectorAll('.nav-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === id));
     if (id === 'tab-map') setTimeout(() => state.map.invalidateSize(), 50);
     if (id === 'tab-list') renderList();
-    if (id === 'tab-export') renderExportSummary();
+    if (id === 'tab-export') { renderExportSummary(); renderChot(); }
     window.scrollTo({ top: 0 });
   }
 
@@ -643,6 +677,8 @@
 
   function renderD1(p) {
     const d = p.d1;
+    $('d1Dot').textContent = p.d1Dot ? `đợt ${p.d1Dot}` : 'đợt trước';
+    if (!p.d1Dot) { $('d1Box').innerHTML = `<p class="muted">Chưa có số liệu các đợt trước cho thửa này. Tọa độ: ${p.lon.toFixed(6)}, ${p.lat.toFixed(6)}</p>`; return; }
     const gd = d.gd != null ? `${d.gd} – ${(RICE_STAGES.find(s => s[0] === d.gd) || [, ''])[1]}${d.gdText ? ` (${esc(d.gdText)})` : ''}` : '—';
     const nuoc = { '1': '1 Ngập', '2.1': '2.1 Bùn lầy', '2.2': '2.2 Khô' }[d.nuoc] || d.nuoc || '—';
     const conf = d.nguonSa === 'Gặp ND' ? '<span class="conf-hi">Gặp ND</span>' : d.nguonSa ? `<span class="conf-mid">${esc(d.nguonSa)}</span>` : '<span class="conf-lo">không rõ</span>';
@@ -834,7 +870,7 @@
       ctx.fillRect(0, h - bh, w, bh);
       ctx.fillStyle = '#ffffff';
       ctx.font = `bold ${Math.round(24 * s)}px sans-serif`;
-      ctx.fillText(`ĐỢT 2 • ${p.ma} • KS: ${state.surveyor || '?'} • ${state.form.surveyTime}`, Math.round(12 * s), h - bh + Math.round(30 * s));
+      ctx.fillText(`ĐỢT ${ROUND} • ${p.ma} • KS: ${state.surveyor || '?'} • ${state.form.surveyTime}`, Math.round(12 * s), h - bh + Math.round(30 * s));
       ctx.fillStyle = '#fde047';
       ctx.font = `bold ${Math.round(20 * s)}px sans-serif`;
       const gpsTxt = g ? `GPS ${g.lon.toFixed(6)}, ${g.lat.toFixed(6)} (±${g.acc}m, ${g.inside ? 'trong thửa' : 'ngoài thửa ' + g.dist + 'm'})` : `Tâm thửa ${p.lon.toFixed(6)}, ${p.lat.toFixed(6)}`;
@@ -842,7 +878,7 @@
       const stamped = c.toDataURL('image/jpeg', 0.84);
       c.width = c.height = 0;
       const sc = surveyorCode(state.surveyor);
-      state.form.photos[key] = { stamped, fileName: `Dot2_${p.ma}_${sc}_${key}.jpg` };
+      state.form.photos[key] = { stamped, fileName: `Dot${ROUND}_${p.ma}_${sc}_${key}.jpg` };
       setDirty();
       renderPhotos();
       toast(`📸 Đã đóng dấu ảnh ${key} (${Math.round(stamped.length * 0.75 / 1024)} KB)`);
@@ -939,8 +975,8 @@
     const p = PLOT_BY_MA.get(r.ma), f = r.f;
     return [
       r.ma,                       // A STT (GPS)
-      p.lon,                      // B X (giữ đợt 1)
-      p.lat,                      // C Y (giữ đợt 1)
+      p.lon,                      // B X (giữ như đợt trước)
+      p.lat,                      // C Y (giữ như đợt trước)
       r.surveyTime,               // D
       f.gd,                       // E
       f.nuoc === '' ? '' : Number(f.nuoc), // F
@@ -975,7 +1011,7 @@
       if (ph && ph.stamped) folder.file(ph.fileName, dataUrlBytes(ph.stamped), { compression: 'STORE' });
     }));
   }
-  const prefixFor = (recs) => `KhaoSatLua_Dot2_DT_${surveyorCode(state.surveyor)}_${fileStamp()}_${recs.length}diem`;
+  const prefixFor = (recs) => `KhaoSatLua_Dot${ROUND}_${TINH}_${surveyorCode(state.surveyor)}_${fileStamp()}_${recs.length}diem`;
   const rangeTag = (recs) => { const s = sortedRecs(recs); return s.length === 1 ? s[0].ma : `${s[0].ma}-${s[s.length - 1].ma}`; };
   function download(blob, name) {
     const a = document.createElement('a');
@@ -1098,11 +1134,177 @@
     const outside = all.filter(r => r.gpsCheck && !r.gpsCheck.inside).map(r => r.ma);
     const noCheck = all.filter(r => !r.gpsCheck).map(r => r.ma);
     $('exportSummary').innerHTML = `
-      <div>🌾 Đã cập nhật: <b>${all.length}/${PLOTS.length}</b> thửa • 👨‍🌾 Ngày sạ hỏi ND đợt 2: <b>${nd.length}</b></div>
-      <div>🌱 Ngày sạ tin cậy cao (Gặp ND, tính cả đợt 1): <b>${hiSow}/${PLOTS.length}</b> thửa</div>
+      <div>🌾 Đã cập nhật: <b>${all.length}/${PLOTS.length}</b> thửa • 👨‍🌾 Ngày sạ hỏi ND đợt ${ROUND}: <b>${nd.length}</b></div>
+      <div>🌱 Ngày sạ tin cậy cao (Gặp ND, tính cả các đợt trước): <b>${hiSow}/${PLOTS.length}</b> thửa</div>
       <div>☁️ Chưa nộp: <b>${pend.length}</b>${pend.length ? ` (${sortedRecs(pend).map(r => r.ma).join(', ')})` : ''}</div>
       ${outside.length ? `<div style="color:#fca5a5">⚠️ GPS ngoài thửa: ${outside.join(', ')}</div>` : ''}
       ${noCheck.length ? `<div style="color:#fdba74">• Chưa kiểm tra GPS: ${noCheck.join(', ')}</div>` : ''}`;
+  }
+
+  // ---------- CHỐT ĐỢT, CHUYỂN ĐỢT, NHẬP FILE CHỐT ----------
+  // Chốt đợt: lưu số liệu đợt này làm số liệu tham khảo cho đợt sau và xuất Excel đủ các thửa,
+  // đúng 11 cột A–K như phiếu StarFarm (giống file chốt đợt 1, đợt 2).
+  function recToD(r) {
+    const f = r.f;
+    return { ngayKS: r.surveyTime, gd: f.gd, gdText: '', nuoc: f.nuoc, mucNuoc: waterAvg(f), ngaySa: f.ngaySa || '',
+      nguonSa: f.ngaySa ? (f.nguonSa || '') : '', giong: f.giong || 'Chưa biết', pp: f.pp || '', sauBenh: f.noteExtra || '',
+      ghiChu: noteText(f), thoiTiet: f.thoiTiet || '' };
+  }
+  const chotFileName = (r) => `StarFarm_NISAR_Phieu_khao_sat_AWD_${PLOTS.length}_${TINH}-DOT${r}.xlsx`;
+  function chotXlsx() {
+    const rows = PLOTS.map(p => {
+      const r = state.recs.get(p.ma);
+      if (!r) return [p.ma, '', '', '', '', '', '', '', '', '', ''];
+      const v = rowValues(r); v[1] = ''; v[2] = ''; // X, Y để trống như phiếu chốt
+      return v;
+    });
+    const ws = XLSX.utils.aoa_to_sheet([FORM_HEADERS, ...rows]);
+    ws['!cols'] = COL_WIDTHS.map(w => ({ wch: w }));
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Lua');
+    return XLSX.write(wb, { type: 'array', bookType: 'xlsx' });
+  }
+  function gotoRound(r) {
+    if (state.dirty && !confirm('Phiếu đang nhập chưa lưu. Vẫn chuyển đợt?')) return;
+    state.dirty = false;
+    try { localStorage.setItem(ROUND_KEY, r); } catch (_) {}
+    location.href = `${location.pathname}?dot=${r}`;
+  }
+  async function chotRound() {
+    if (!state.surveyor) { await promptSurveyor(); if (!state.surveyor) return; }
+    const recs = sortedRecs(Array.from(state.recs.values()));
+    if (!recs.length) { toast(`Đợt ${ROUND} chưa lưu thửa nào`, 'warn'); return; }
+    const missing = PLOTS.filter(p => !state.recs.has(p.ma)).map(p => p.ma);
+    const pend = recs.filter(r => !isSynced(r)).length;
+    const again = readLocalChot(ROUND);
+    const ok = await ask(`🔒 Chốt đợt ${ROUND}?`,
+      `<p>Chốt <b>${recs.length}/${PLOTS.length}</b> thửa đã lưu trên máy này. Máy tải file <b>${esc(chotFileName(ROUND))}</b> (11 cột A–K, đủ ${PLOTS.length} dòng) và gửi bản sao về kho chung nếu có mạng.</p>
+      ${missing.length ? `<p style="color:#fdba74">⚠️ Chưa đi ${missing.length} thửa: ${missing.join(', ')}. Các dòng này để trống trong file chốt; đợt ${ROUND + 1} dùng số liệu đợt gần nhất của chúng.</p>` : ''}
+      ${pend ? `<p style="color:#fdba74">☁️ ${pend} thửa chưa nộp về kho chung (nên bấm Nộp trước).</p>` : ''}
+      ${again ? `<p class="muted">Đợt này đã chốt lúc ${esc(new Date(again.at).toLocaleString('vi-VN'))}; chốt lại sẽ ghi đè.</p>` : ''}`,
+      '🔒 Chốt đợt', 'Thôi');
+    if (!ok) return;
+    const rows = {};
+    recs.forEach(r => { rows[r.ma] = recToD(r); });
+    try {
+      localStorage.setItem(CHOT_KEY(ROUND), JSON.stringify({ rows, at: new Date().toISOString(), by: state.surveyor, n: recs.length, src: 'máy này' }));
+    } catch (e) { modal('❌ Chưa chốt được', `<p>${esc(e.message || e)}</p>`); return; }
+    const name = chotFileName(ROUND);
+    const blob = new Blob([chotXlsx()], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+    download(blob, name);
+    let sent = false;
+    if (navigator.onLine !== false) {
+      toast('☁️ Đang gửi file chốt về kho chung...', 'warn', 4000);
+      try { await postGas({ xlsxName: name, xlsxBase64: await blobToB64(blob), surveyor: state.surveyor, round: ROUND, chot: true }); sent = true; } catch (_) {}
+    }
+    renderChot();
+    const sentTxt = sent ? ' và gửi về kho chung' : '. <b>Chưa gửi được về kho chung</b>: gửi file này qua Zalo/Drive cho nhóm';
+    if (ROUND < DOT_MAX) {
+      const go = await ask(`✅ Đã chốt đợt ${ROUND}`, `<p>Đã tải ${esc(name)}${sentTxt}.</p><p>Bắt đầu <b>đợt ${ROUND + 1}</b>? Số liệu đợt ${ROUND} sẽ hiện làm số liệu tham khảo.</p>`, `▶️ Sang đợt ${ROUND + 1}`, 'Ở lại');
+      if (go) gotoRound(ROUND + 1);
+    } else {
+      modal(`✅ Đã chốt đợt ${ROUND}`, `<p>Đã tải ${esc(name)}${sentTxt}. Đây là đợt cuối của vụ.</p>`);
+    }
+  }
+  function roundStatus(r) {
+    const c = CHOT[r], loc = readLocalChot(r);
+    if (r === ROUND && !loc) return c && c.pub ? 'đang làm • đã phát hành' : 'đang làm';
+    if (loc) return `đã chốt ${loc.src === 'máy này' ? 'trên máy' : 'từ file'} (${Object.keys(loc.rows).length} thửa)`;
+    if (c && c.pub) return `đã chốt (${Object.keys(c.rows).length} thửa)`;
+    return r < ROUND ? 'chưa có số liệu' : 'chưa làm';
+  }
+  function pickRoundModal() {
+    const items = [];
+    for (let r = DOT_MIN; r <= DOT_MAX; r++) items.push(r);
+    modal('📅 Chọn đợt khảo sát', `<div class="round-list">${items.map(r => `
+      <div class="round-item${r === ROUND ? ' cur' : ''}">
+        <button type="button" class="btn ${r === ROUND ? 'btn-yellow' : 'btn-outline'}" data-go="${r}">Đợt ${r}</button>
+        <span class="small">${esc(roundStatus(r))}</span>
+        ${readLocalChot(r) ? `<button type="button" class="btn btn-red-outline" data-unchot="${r}" title="Bỏ số liệu chốt đợt ${r} trên máy">✕</button>` : ''}
+      </div>`).join('')}</div>
+      <p class="small muted">Đổi đợt không làm mất phiếu: mỗi đợt lưu riêng trên máy.</p>`, [{ label: 'Đóng', cls: 'btn-outline' }]);
+    document.querySelectorAll('[data-go]').forEach(b => b.onclick = () => { $('modal').classList.remove('open'); if (Number(b.dataset.go) !== ROUND) gotoRound(Number(b.dataset.go)); });
+    document.querySelectorAll('[data-unchot]').forEach(b => b.onclick = async () => {
+      const r = Number(b.dataset.unchot);
+      $('modal').classList.remove('open');
+      if (await ask(`Bỏ chốt đợt ${r} trên máy?`, `<p>Xóa số liệu chốt đợt ${r} lưu trên máy (chốt trên máy hoặc nhập từ file). Phiếu đã lưu của đợt ${r} vẫn còn. Bản đã phát hành trên app (nếu có) vẫn dùng.</p>`, 'Bỏ chốt')) {
+        localStorage.removeItem(CHOT_KEY(r)); location.reload();
+      }
+    });
+  }
+  // Đọc phiếu Excel 11 cột A–K (file chốt hoặc file app đã nộp) → số liệu theo mã thửa
+  function cellDate(v, withTime) {
+    if (v instanceof Date) return `${pad(v.getDate())}/${pad(v.getMonth() + 1)}/${v.getFullYear()}` + (withTime ? ` ${pad(v.getHours())}:${pad(v.getMinutes())}` : '');
+    return v == null ? '' : String(v).trim();
+  }
+  function parseFormRows(aoa) {
+    const out = {};
+    aoa.forEach(r => {
+      if (!r || !r[0]) return;
+      const ma = String(r[0]).replace(/\s+/g, '').toUpperCase();
+      if (!PLOT_BY_MA.has(ma)) return;
+      if (r.slice(3, 11).every(v => v == null || v === '')) return; // dòng trống = đợt đó chưa đi
+      let gd = r[4], gdText = '';
+      if (gd === '' || gd == null || isNaN(Number(String(gd).replace(',', '.')))) { gdText = String(gd || '').trim(); gd = 0; } else gd = Math.round(Number(String(gd).replace(',', '.')));
+      const nuocN = Number(String(r[5] ?? '').replace(',', '.'));
+      const nuoc = r[5] === '' || r[5] == null || isNaN(nuocN) ? '' : String(nuocN);
+      let ghi = String(r[8] || '').trim(), giong = 'Chưa biết', pp = '', sau = '';
+      if (ghi && ghi !== gdText) {
+        const m = ghi.match(/^(.*?)\s*\((.*)\)\s*$/);
+        let base = ghi;
+        if (m) { base = m[1]; sau = m[2].trim(); }
+        const i = base.indexOf(' - ');
+        giong = (i >= 0 ? base.slice(0, i) : base).trim() || 'Chưa biết';
+        pp = i >= 0 ? base.slice(i + 3).trim() : '';
+        if (pp === 'Chưa biết') pp = '';
+      } else if (ghi === gdText) ghi = '';
+      let ngaySa = normDMY(cellDate(r[7]));
+      if (!/^\d{2}\/\d{2}\/\d{4}$/.test(ngaySa)) ngaySa = '';
+      const mn = Number(String(r[6] ?? '').replace(',', '.'));
+      out[ma] = { ngayKS: cellDate(r[3], true), gd, gdText, nuoc, mucNuoc: isNaN(mn) ? '' : mn, ngaySa,
+        nguonSa: ngaySa ? String(r[9] || '').trim() : '', giong, pp, sauBenh: sau, ghiChu: ghi, thoiTiet: String(r[10] || '').trim() };
+    });
+    return out;
+  }
+  async function importChot(files) {
+    let done = 0;
+    for (const f of files) {
+      try {
+        const wb = XLSX.read(await f.arrayBuffer(), { type: 'array', cellDates: true });
+        const aoa = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: true, defval: null });
+        const rows = parseFormRows(aoa.slice(1));
+        const n = Object.keys(rows).length;
+        if (!n) { toast(`${f.name}: không có thửa ${TINH} nào có số liệu`, 'error', 5000); continue; }
+        const m = f.name.match(/DOT[\s_-]?(\d+)/i);
+        const guess = m ? Number(m[1]) : PREV;
+        const r = await new Promise(res => {
+          modal('📥 Nhập file chốt', `<p><b>${esc(f.name)}</b>: ${n} thửa có số liệu.</p><p>Đây là số liệu của đợt:</p>
+            <input type="number" id="impDot" class="input" min="1" max="${DOT_MAX}" value="${guess}" />`, [
+            { label: 'Thôi', cls: 'btn-outline', onClick: () => res(0) },
+            { label: 'Nhập', onClick: () => res(Number(document.getElementById('impDot').value) || 0) }
+          ]);
+        });
+        if (!r || r < 1 || r > DOT_MAX) continue;
+        if (r >= ROUND) toast(`Lưu ý: số liệu đợt ${r} chỉ dùng làm tham khảo từ đợt ${r + 1}`, 'warn', 5000);
+        const cur = readLocalChot(r) || { rows: {} };
+        Object.assign(cur.rows, rows);
+        Object.assign(cur, { at: new Date().toISOString(), by: state.surveyor, src: f.name });
+        localStorage.setItem(CHOT_KEY(r), JSON.stringify(cur));
+        done++;
+      } catch (e) { toast(`${f.name}: không đọc được (${e.message || e})`, 'error', 6000); }
+    }
+    if (done) {
+      toast(`Đã nhập ${done} file. Đang tải lại...`);
+      state.dirty = false;
+      setTimeout(() => location.reload(), 900);
+    }
+  }
+  function renderChot() {
+    const loc = readLocalChot(ROUND);
+    const pubPrev = PLOTS.filter(p => p.d1Dot).length;
+    $('chotStatus').innerHTML = `
+      <div>📋 Số liệu tham khảo (các đợt trước): <b>${pubPrev}/${PLOTS.length}</b> thửa${pubPrev < PLOTS.length ? ' — thiếu thì nhập file chốt bên dưới' : ''}</div>
+      <div>${loc ? `🔒 Đợt ${ROUND} đã chốt lúc <b>${esc(new Date(loc.at).toLocaleString('vi-VN'))}</b> (${Object.keys(loc.rows).length} thửa)` : `Đợt ${ROUND} chưa chốt.`}</div>`;
   }
 
   // ---------- NGƯỜI KHẢO SÁT ----------
@@ -1122,7 +1324,14 @@
 
   // ---------- KHỞI ĐỘNG ----------
   async function boot() {
-    if (!PLOTS.length) { document.body.innerHTML = '<p style="padding:20px">Không tải được dữ liệu thửa đợt 1.</p>'; return; }
+    if (!PLOTS.length) { document.body.innerHTML = '<p style="padding:20px">Không tải được dữ liệu thửa (data/plots.js).</p>'; return; }
+    // Nhãn theo tỉnh / đợt
+    document.title = `Khảo Sát Lúa ${CFG.tenTinh || ''} • Đợt ${ROUND}`;
+    document.querySelectorAll('.js-dot').forEach(e => { e.textContent = ROUND; });
+    document.querySelectorAll('.js-dot-truoc').forEach(e => { e.textContent = PREV; });
+    document.querySelectorAll('.js-dot-sau').forEach(e => { e.textContent = ROUND + 1; });
+    document.querySelectorAll('.js-tinh').forEach(e => { e.textContent = CFG.tenTinh || ''; });
+    document.querySelectorAll('.js-so-thua').forEach(e => { e.textContent = PLOTS.length; });
     await dbOpen();
     (await dbAll()).forEach(r => state.recs.set(r.ma, r));
     $('surveyorLabel').textContent = state.surveyor || 'Nhập tên';
@@ -1137,6 +1346,9 @@
     $('btnUpload').onclick = upload;
     $('btnDelRec').onclick = deleteCurrent;
     $('btnDelAll').onclick = deleteAll;
+    $('btnChot').onclick = chotRound;
+    $('btnRound').onclick = pickRoundModal;
+    $('fileChot').onchange = (e) => { const fs = Array.from(e.target.files || []); e.target.value = ''; if (fs.length) importChot(fs); };
     $('btnZip').onclick = async () => {
       const recs = sortedRecs(Array.from(state.recs.values()));
       if (!recs.length) { toast('Chưa lưu thửa nào', 'warn'); return; }

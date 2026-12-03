@@ -1,20 +1,21 @@
-# -*- coding: utf-8 -*-
-"""Tạo / cập nhật app khảo sát lúa cho một ĐỢT mới (đợt 2, 3, … đến hết vụ Đông Xuân).
+"""Tạo / cập nhật dữ liệu app khảo sát lúa của một tỉnh (dùng chung cho đợt 2 → 9 vụ Đông Xuân).
+
+App đọc data/plots.js (window.KSL_CFG): ranh thửa + số liệu các đợt ĐÃ CHỐT. Người khảo sát chọn
+đợt ngay trong app; số liệu tham khảo của mỗi thửa là đợt gần nhất trước đó có số liệu.
+Trên điện thoại, nút "Chốt đợt" đã tự lưu và xuất file; script này dùng để PHÁT HÀNH số liệu chốt
+cho mọi máy (máy mới mở app là có ngay, không cần nhập file).
 
 Đầu vào:
-  --kml    ranh thửa đã chốt (KML: mỗi Placemark là 1 vùng, <name> là mã thửa, vd CT01).
-           Nhận cả file KML "liên kết mạng" tải từ Google My Maps (tự tải bản đồ thật về).
-  --excel  phiếu Excel 11 cột A–K của các đợt trước (cột A = mã thửa). Đưa nhiều file theo thứ tự
-           cũ → mới; file sau ghi đè file trước, nên thửa nào đợt gần nhất không đi vẫn giữ số liệu cũ.
-           Dùng được phiếu StarFarm đợt 1 hoặc file Excel do chính app xuất ra.
-Đầu ra:   <out>/data/plots.js (window.KSL_CFG) và chép index.html, app2.js, style2.css từ app mẫu
-          nếu thư mục mới chưa có.
+  --kml    ranh thửa đã chốt: file KML (tên vùng = mã thửa; nhận cả KML liên kết Google My Maps)
+           hoặc file .js cũ của app (window.XX_DOT1_PLOTS, lấy luôn số liệu d1 làm đợt 1).
+  --chot   số liệu các đợt đã chốt, dạng  SỐ_ĐỢT=file.xlsx  (phiếu 11 cột A–K, cột A = mã thửa),
+           vd  --chot 1=CT-DOT1.xlsx 2=CT-DOT2.xlsx . Dòng chỉ có mã (D–K trống) = đợt đó chưa đi.
+           Thêm đợt mới cho app đang chạy: --kml <thư mục app>/data/plots.js --chot 3=..._DOT3.xlsx
+  --out    thư mục app (vd dot2-can-tho). Chép index.html từ app mẫu nếu chưa có.
 
-Ví dụ (đợt 3 Cần Thơ, lấy số liệu đợt 1 rồi ghi đè bằng đợt 2):
-  python tools/tao_du_lieu_dot.py --tinh CT --ten "Cần Thơ" --dot 3 \
-      --kml "D:/.../Ban-Do-50Đ-CT.kml" \
-      --excel "D:/.../CT-DOT1.xlsx" "D:/.../KhaoSatLua_Dot2_CT_....xlsx" \
-      --out dot3-can-tho
+Ví dụ:
+  python tools/tao_du_lieu_dot.py --tinh CT --ten "Cần Thơ" --kml "Ban-Do-50Đ-CT.kml" \
+      --chot 1=..._CT-DOT1_SuaMa.xlsx 2=..._CT-DOT2.xlsx --out dot2-can-tho --db-name 2=KSL_CanTho_Dot2_v1
 """
 import argparse, io, json, math, os, re, shutil, sys, urllib.request
 import openpyxl
@@ -22,7 +23,6 @@ import openpyxl
 sys.stdout.reconfigure(encoding='utf-8')
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
-TEMPLATE_FILES = ['index.html', 'app2.js', 'style2.css']
 HEADERS_DEFAULT = None  # lấy từ dòng 1 của file Excel đầu tiên
 
 
@@ -133,69 +133,95 @@ def read_excel(path):
     return hdr, rows
 
 
+def read_plots_js(path):
+    """Đọc ranh (và số liệu đã chốt) từ data/plots.js hiện tại của app, hoặc file .js cũ (…_PLOTS, có d1 = đợt 1)."""
+    txt = io.open(path, encoding='utf-8').read()
+    m = re.search(r'KSL_CFG\s*=\s*(\{.*\});\s*$', txt, re.S | re.M)
+    if m:
+        cfg = json.loads(m.group(1))
+        plots = {p['ma']: {'rings': p['rings'], 'data': {'tam_x': p['lon'], 'tam_y': p['lat'], 'dt_ha': p['dt_ha']}} for p in cfg['plots']}
+        return plots, {int(r): v for r, v in (cfg.get('chot') or {}).items()}, cfg
+    arr = json.loads(re.search(r'_PLOTS\s*=\s*(\[.*?\]);\s*$', txt, re.S | re.M).group(1))
+    plots, d1 = {}, {}
+    for p in arr:
+        plots[p['ma']] = {'rings': p['rings'], 'data': {'tam_x': p['lon'], 'tam_y': p['lat'], 'dt_ha': p['dt_ha']}}
+        if p.get('d1'):
+            d1[p['ma']] = p['d1']
+    return plots, ({1: d1} if d1 else {}), {}
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--tinh', required=True, help='Mã tỉnh trên mã thửa, vd CT, DT')
     ap.add_argument('--ten', required=True, help='Tên tỉnh hiện trên app, vd "Cần Thơ"')
-    ap.add_argument('--dot', required=True, type=int, help='Số đợt của app mới (2, 3, …)')
-    ap.add_argument('--kml', required=True)
-    ap.add_argument('--excel', required=True, nargs='+', help='Excel các đợt trước, cũ → mới')
-    ap.add_argument('--out', required=True, help='Thư mục app, vd dot3-can-tho')
-    ap.add_argument('--mau', default='dot2-can-tho', help='App mẫu để chép mã nguồn (mặc định dot2-can-tho)')
-    ap.add_argument('--db-name', default='', help='Giữ tên bộ nhớ máy cũ (chỉ khi sửa lại app đã phát hành)')
+    ap.add_argument('--kml', required=True, help='Ranh thửa: .kml, hoặc data/plots.js hiện tại của app (giữ luôn các đợt đã chốt)')
+    ap.add_argument('--chot', nargs='*', default=[], help='SỐ_ĐỢT=file.xlsx cho mỗi đợt đã chốt')
+    ap.add_argument('--out', required=True, help='Thư mục app, vd dot2-can-tho')
+    ap.add_argument('--mau', default='dot2-can-tho', help='App mẫu để chép index.html (mặc định dot2-can-tho)')
+    ap.add_argument('--dot-dau', type=int, default=2, help='Đợt đầu tiên làm bằng app này (mặc định 2)')
+    ap.add_argument('--dot-cuoi', type=int, default=9, help='Đợt cuối của vụ (mặc định 9)')
+    ap.add_argument('--db-name', nargs='*', default=[], help='SỐ_ĐỢT=tên bộ nhớ cũ, để giữ phiếu đã lưu trên máy')
     a = ap.parse_args()
 
-    kml = read_kml(a.kml)
-    headers, base, src = None, {}, {}
-    for f in a.excel:
+    old_cfg = {}
+    if a.kml.lower().endswith('.js'):
+        kml, chot, old_cfg = read_plots_js(a.kml)  # giữ các đợt đã chốt trong file .js
+    else:
+        kml, chot = read_kml(a.kml), {}
+    old_src = (old_cfg.get('nguon') or {}).get('chot') or {}
+    src = {r: old_src.get(str(r), os.path.basename(a.kml)) for r in chot}
+    headers = old_cfg.get('headers')
+    for r in sorted(chot):
+        print(f'• Đợt {r}: giữ từ {os.path.basename(a.kml)} — {len(chot[r])} thửa')
+    for item in a.chot:
+        r, f = item.split('=', 1)
         h, rows = read_excel(f)
         headers = headers or h
-        for ma, d in rows.items():
-            base[ma] = d
-            src[ma] = os.path.basename(f)
-        print(f'• {os.path.basename(f)}: {len(rows)} thửa')
+        rows = {m: d for m, d in rows.items() if d['ngayKS'] or d['gd'] or d['nuoc'] or d['ghiChu']}
+        chot[int(r)] = rows
+        src[int(r)] = os.path.basename(f)
+        print(f'• Đợt {r}: {os.path.basename(f)} — {len(rows)} thửa có số liệu')
 
+    def key(m):
+        return (re.sub(r'\d+', '', m), int(re.sub(r'\D', '', m) or 0))
     plots = []
-    for ma in sorted(kml, key=lambda m: (re.sub(r'\d+', '', m), int(re.sub(r'\D', '', m) or 0))):
+    for ma in sorted(kml, key=key):
         k = kml[ma]
         ring = k['rings'][0]
         lon, lat = ring_center(ring)
-        if num(k['data'].get('tam_x')) and num(k['data'].get('tam_y')):  # tâm đã chốt (X, Y) nếu KML có
+        if num(k['data'].get('tam_x')) and num(k['data'].get('tam_y')):  # tâm đã chốt (X, Y) nếu có
             lon, lat = num(k['data']['tam_x']), num(k['data']['tam_y'])
         dt = num(k['data'].get('dt_ha')) or ring_area_ha(ring)
-        d1 = base.get(ma) or {'ngayKS': '', 'gd': None, 'gdText': '', 'nuoc': '', 'mucNuoc': '', 'ngaySa': '',
-                              'nguonSa': '', 'giong': 'Chưa biết', 'pp': '', 'sauBenh': '', 'ghiChu': '', 'thoiTiet': ''}
-        plots.append({'ma': ma, 'dt_ha': round(dt, 3), 'lon': round(lon, 7), 'lat': round(lat, 7),
-                      'rings': k['rings'], 'd1': d1})
-
-    no_data = [p['ma'] for p in plots if p['ma'] not in base]
-    not_in_kml = sorted(set(base) - set(kml))
-    wrong_prefix = [p['ma'] for p in plots if not p['ma'].startswith(a.tinh.upper())]
+        plots.append({'ma': ma, 'dt_ha': round(dt, 3), 'lon': round(lon, 7), 'lat': round(lat, 7), 'rings': k['rings']})
 
     out = os.path.join(ROOT, a.out)
     os.makedirs(os.path.join(out, 'data'), exist_ok=True)
-    for f in TEMPLATE_FILES:
-        if not os.path.exists(os.path.join(out, f)):
-            shutil.copy(os.path.join(ROOT, a.mau, f), os.path.join(out, f))
-            print('• chép', f, 'từ', a.mau)
-    cfg = {'maTinh': a.tinh.upper(), 'tenTinh': a.ten, 'dot': a.dot, 'dotTruoc': a.dot - 1,
-           'nguon': {'kml': os.path.basename(a.kml), 'excel': [os.path.basename(f) for f in a.excel]},
-           'headers': headers, 'plots': plots}
-    if a.db_name:
-        cfg['dbName'] = a.db_name
+    if not os.path.exists(os.path.join(out, 'index.html')):
+        shutil.copy(os.path.join(ROOT, a.mau, 'index.html'), os.path.join(out, 'index.html'))
+        print('• chép index.html từ', a.mau)
+    cfg = {'maTinh': a.tinh.upper(), 'tenTinh': a.ten, 'dotDau': a.dot_dau, 'dotCuoi': a.dot_cuoi,
+           'nguon': {'ranh': (old_cfg.get('nguon') or {}).get('ranh') or os.path.basename(a.kml), 'chot': {str(r): v for r, v in sorted(src.items())}},
+           'headers': headers, 'plots': plots, 'chot': {str(r): chot[r] for r in sorted(chot)}}
+    db_names = dict(old_cfg.get('dbNames') or {})
+    db_names.update({r: n for r, n in (x.split('=', 1) for x in a.db_name)})
+    if db_names:
+        cfg['dbNames'] = db_names
     with io.open(os.path.join(out, 'data', 'plots.js'), 'w', encoding='utf-8', newline='\n') as fo:
-        fo.write(f'// {a.ten} — ĐỢT {a.dot}: {len(plots)} thửa. Sinh tự động bằng tools/tao_du_lieu_dot.py\n')
-        fo.write(f'// Ranh: {os.path.basename(a.kml)} | Số liệu đợt trước: {", ".join(os.path.basename(f) for f in a.excel)}\n')
+        fo.write(f'// {a.ten}: {len(plots)} thửa, số liệu chốt đợt {", ".join(map(str, sorted(chot))) or "—"}. Sinh bằng tools/tao_du_lieu_dot.py\n')
         fo.write('window.KSL_CFG = ' + json.dumps(cfg, ensure_ascii=False, separators=(',', ':')) + ';\n')
 
-    print(f'✅ {out}/data/plots.js: {len(plots)} thửa, đợt {a.dot}')
-    if no_data:
-        print('⚠️ Thửa có ranh nhưng không có số liệu đợt trước:', ', '.join(no_data))
-    if not_in_kml:
-        print('⚠️ Mã trong Excel không có ranh trong KML:', ', '.join(not_in_kml))
-    if wrong_prefix:
-        print(f'⚠️ Mã không bắt đầu bằng {a.tinh}:', ', '.join(wrong_prefix))
-    print('➡ Nhớ đổi số ?v= trong index.html nếu sửa lại app đã phát hành.')
+    print(f'✅ {a.out}/data/plots.js: {len(plots)} thửa; app mở mặc định ở đợt {max(chot, default=0) + 1}')
+    for r in sorted(chot):
+        miss = [p['ma'] for p in plots if p['ma'] not in chot[r]]
+        extra = sorted(set(chot[r]) - set(kml))
+        if miss:
+            print(f'  • Đợt {r} chưa có số liệu {len(miss)} thửa:', ', '.join(miss))
+        if extra:
+            print(f'  ⚠️ Đợt {r} có mã không có ranh:', ', '.join(extra))
+    wrong = [p['ma'] for p in plots if not p['ma'].startswith(a.tinh.upper())]
+    if wrong:
+        print(f'⚠️ Mã không bắt đầu bằng {a.tinh}:', ', '.join(wrong))
+    print('➡ Tăng số ?v= của data/plots.js trong index.html rồi commit + đẩy lên GitHub.')
 
 
 if __name__ == '__main__':

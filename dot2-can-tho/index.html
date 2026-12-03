@@ -7,14 +7,14 @@
   <title>Khảo Sát Lúa theo đợt</title>
   <link rel="icon" href="../icons/icon-192.png" />
   <link rel="stylesheet" href="../vendor/leaflet.css" />
-  <link rel="stylesheet" href="./style2.css?v=1.1" />
+  <link rel="stylesheet" href="../chung/style2.css?v=3.0" />
 </head>
 <body>
   <header class="top">
     <div class="top-row">
       <div>
-        <div class="title">🌾 <span class="js-tinh"></span> • Đợt <span class="js-dot"></span></div>
-        <div class="sub">Cập nhật <span class="js-so-thua"></span> thửa đã chốt (số liệu đợt <span class="js-dot-truoc"></span>)</div>
+        <div class="title">🌾 <span class="js-tinh"></span> • <button type="button" id="btnRound" class="round-btn">Đợt <span class="js-dot"></span> ▾</button></div>
+        <div class="sub">Cập nhật <span class="js-so-thua"></span> thửa đã chốt • bấm “Đợt” để đổi đợt</div>
       </div>
       <button type="button" id="btnSurveyor" class="pill">👤 <span id="surveyorLabel">Nhập tên</span></button>
     </div>
@@ -64,7 +64,7 @@
         </div>
 
         <div class="card d1">
-          <div class="card-title">📋 Số liệu đợt <span class="js-dot-truoc"></span></div>
+          <div class="card-title">📋 Số liệu <span id="d1Dot"></span></div>
           <div id="d1Box" class="small"></div>
         </div>
 
@@ -105,7 +105,7 @@
         </div>
 
         <div class="card nd-card">
-          <div class="card-title">H — 🌱 Ngày sạ/cấy <span class="muted small">(sẵn từ đợt <span class="js-dot-truoc"></span>, sửa nếu hỏi được ND)</span></div>
+          <div class="card-title">H — 🌱 Ngày sạ/cấy <span class="muted small">(sẵn từ đợt trước, sửa nếu hỏi được ND)</span></div>
           <input type="text" id="fNgaySa" class="input" placeholder="dd/mm/yyyy" />
           <div class="lunar">
             <div>🌙 Âm lịch: <b id="lunarText">—</b> <span id="dasText" class="muted small"></span></div>
@@ -180,6 +180,14 @@
         <button type="button" id="btnExcel" class="btn btn-outline btn-block">📊 Chỉ tải file Excel</button>
       </div>
       <div class="card">
+        <div class="card-title">🔒 Chốt đợt <span class="js-dot"></span> và sang đợt sau</div>
+        <div id="chotStatus" class="small"></div>
+        <div class="small muted" style="margin-top:6px">Đi xong đợt thì bấm Chốt: máy xuất Excel đồng bộ 11 cột A–K (đủ các thửa, như file chốt đợt 1, 2), gửi về kho chung, rồi mở đợt <span class="js-dot-sau"></span> với số liệu đợt này làm tham khảo.</div>
+        <button type="button" id="btnChot" class="btn btn-yellow btn-block btn-lg">🔒 CHỐT ĐỢT <span class="js-dot"></span></button>
+        <div class="small muted" style="margin-top:10px">Máy khác đã chốt, hoặc máy mới chưa có số liệu đợt trước? Nhập file Excel chốt (hoặc file Excel đã nộp):</div>
+        <label class="btn btn-outline btn-block">📥 Nhập file chốt đợt trước (.xlsx)<input type="file" id="fileChot" accept=".xlsx,.xls" multiple hidden /></label>
+      </div>
+      <div class="card">
         <div class="card-title">🗑️ Xóa dữ liệu thử</div>
         <div class="small muted">Xóa phiếu và ảnh đã lưu trên máy này (ví dụ dữ liệu nhập thử trước khi đi). Dữ liệu đã nộp về kho chung không bị xóa. Muốn xóa 1 thửa: mở thửa đó ở tab Phiếu rồi bấm “Xóa phiếu”.</div>
         <button type="button" id="btnDelAll" class="btn btn-red-outline btn-block">🗑️ Xóa toàn bộ phiếu trên máy</button>
@@ -200,7 +208,7 @@
   <script src="../vendor/leaflet.js"></script>
   <script src="../vendor/jszip.min.js"></script>
   <script src="../vendor/xlsx.full.min.js"></script>
-  <script src="./data/plots.js?v=1.2"></script>
-  <script src="./app2.js?v=1.1"></script>
+  <script src="./data/plots.js?v=3.0"></script>
+  <script src="../chung/app2.js?v=3.0"></script>
 </body>
 </html>
