@@ -1,0 +1,11 @@
+/* Bổ sung cho ../chung/style2.css */
+.map { height: calc(100vh - 270px); }
+.code-row { display: flex; align-items: center; gap: 6px; font-size: 1.4rem; color: var(--yellow); }
+.code-row .input { width: 92px; margin: 0; font-size: 1.3rem; font-weight: 900; color: var(--yellow); }
+.date-btn { position: relative; overflow: hidden; }
+.date-btn input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.date-btn input::-webkit-calendar-picker-indicator { position: absolute; inset: 0; width: 100%; height: 100%; }
+/* Thu nhỏ bản đồ thì ẩn số điểm dự kiến cho đỡ rối */
+.map.zoom-far .plan-lbl { display: none; }
+.plan-lbl { background: none; color: #ffedd5; text-shadow: 0 0 3px #000, 0 0 3px #000; }
+.plot-lbl.ag-lbl { background: #0c4a6e; }
