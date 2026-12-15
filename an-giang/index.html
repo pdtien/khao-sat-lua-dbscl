@@ -9,14 +9,14 @@
   <link rel="apple-touch-icon" href="../icons/icon-192.png" />
   <link rel="stylesheet" href="../vendor/leaflet.css" />
   <link rel="stylesheet" href="../chung/style2.css?v=3.0" />
-  <link rel="stylesheet" href="./style.css?v=1.0" />
+  <link rel="stylesheet" href="./style.css?v=1.1" />
 </head>
 <body>
   <header class="top">
     <div class="top-row">
       <div>
         <div class="title">🌾 Khảo sát lúa An Giang</div>
-        <div class="sub">Châu Thành • Thoại Sơn (cũ) • mã AG1–AG100</div>
+        <div class="sub">100 điểm • mã AG1–AG100</div>
       </div>
       <button type="button" id="btnSurveyor" class="pill">👤 <span id="surveyorLabel">Nhập tên</span></button>
     </div>
@@ -70,6 +70,8 @@
           <div class="card-title">📍 Vị trí GPS</div>
           <div id="gpsStatus" class="gps-status"></div>
           <button type="button" id="btnGps" class="btn btn-yellow btn-block"></button>
+          <div id="miniMap" class="mini-map"></div>
+          <div class="muted small" style="margin-top:6px">Vàng: điểm đang làm. Cam: dự kiến, chạm để chọn. Vòng xanh: vị trí của bạn.</div>
         </div>
 
         <div class="card">
@@ -196,6 +198,6 @@
   <script src="../vendor/xlsx.full.min.js"></script>
   <script src="./data/diem_du_kien.js?v=1.0"></script>
   <script src="./am_lich.js?v=1.0"></script>
-  <script src="./app.js?v=1.0"></script>
+  <script src="./app.js?v=1.1"></script>
 </body>
 </html>

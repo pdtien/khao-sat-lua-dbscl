@@ -6,6 +6,8 @@
 .date-btn input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
 .date-btn input::-webkit-calendar-picker-indicator { position: absolute; inset: 0; width: 100%; height: 100%; }
 /* Thu nhỏ bản đồ thì ẩn số điểm dự kiến cho đỡ rối */
-.map.zoom-far .plan-lbl { display: none; }
+.zoom-far .plan-lbl { display: none; }
 .plan-lbl { background: none; color: #ffedd5; text-shadow: 0 0 3px #000, 0 0 3px #000; }
 .plot-lbl.ag-lbl { background: #0c4a6e; }
+.plot-lbl.cur-lbl { background: #facc15; color: #1c1917; }
+.mini-map { height: 280px; }

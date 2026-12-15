@@ -1,4 +1,4 @@
-// Khảo sát lúa An Giang (Châu Thành, Thoại Sơn cũ): mã AG1–AG100 tự tăng.
+// Khảo sát lúa An Giang: mã AG1–AG100 tự tăng.
 // Điểm dự kiến: data/diem_du_kien.js. Đổi ngày âm/dương: am_lich.js.
 (() => {
   'use strict';
@@ -15,7 +15,8 @@
   const state = {
     db: null, recs: new Map(), form: null, dirty: false, uploading: false,
     surveyor: localStorage.getItem('ksl2_surveyor') || '',
-    gps: null, map: null, layer: null, user: null, filter: 'done'
+    gps: null, map: null, layer: null, user: null, filter: 'done',
+    mini: null, miniLayer: null, miniUser: null
   };
 
   // ---------- TIỆN ÍCH ----------
@@ -146,7 +147,7 @@
   const donePlans = () => new Set(records().map(r => r.plan).filter(Boolean));
 
   // ---------- BẢN ĐỒ ----------
-  function leafletButton(text, title, onClick) {
+  function leafletButton(map, text, title, onClick) {
     const C = L.Control.extend({
       options: { position: 'topleft' },
       onAdd() {
@@ -158,33 +159,75 @@
         return wrap;
       }
     });
-    state.map.addControl(new C());
+    map.addControl(new C());
   }
-  function initMap() {
+  // Nền vệ tinh, nút toàn màn hình, nút vị trí: dùng chung cho bản đồ chính và bản đồ trong phiếu
+  function createMap(id) {
     const esri = 'https://server.arcgisonline.com/ArcGIS/rest/services/';
-    state.map = L.map('map', {
+    const map = L.map(id, {
       maxZoom: 21,
       layers: [
         L.tileLayer(esri + 'World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxNativeZoom: 18, maxZoom: 21, attribution: 'Tiles &copy; Esri' }),
         L.tileLayer(esri + 'Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', { maxNativeZoom: 18, maxZoom: 21 })
       ]
     });
-    leafletButton('⛶', 'Phóng toàn màn hình', a => {
-      const on = $('map').classList.toggle('map-fullscreen');
+    const box = map.getContainer();
+    leafletButton(map, '⛶', 'Phóng toàn màn hình', a => {
+      const on = box.classList.toggle('map-fullscreen');
       a.textContent = on ? '✕' : '⛶';
-      setTimeout(() => state.map.invalidateSize(), 60);
+      setTimeout(() => map.invalidateSize(), 60);
     });
-    leafletButton('📍', 'Vị trí của tôi', () => locateMe(() => state.map.setView([state.gps.lat, state.gps.lon], 16)));
+    leafletButton(map, '📍', 'Vị trí của tôi', () => locateMe(() => map.setView([state.gps.lat, state.gps.lon], 16)));
+    map.on('zoomend', () => box.classList.toggle('zoom-far', map.getZoom() < 14));
+    return map;
+  }
+  function initMap() {
+    state.map = createMap('map');
     state.layer = L.layerGroup().addTo(state.map);
-    const hideLabels = () => $('map').classList.toggle('zoom-far', state.map.getZoom() < 14);
-    state.map.on('zoomend', hideLabels);
     state.map.fitBounds(L.latLngBounds(PLAN.map(p => [p.lat, p.lon])), { padding: [20, 20] });
-    hideLabels();
+    $('map').classList.toggle('zoom-far', state.map.getZoom() < 14);
+  }
+  const label = (cls) => ({ permanent: true, direction: 'top', offset: [0, -6], className: 'plot-lbl ' + cls });
+  // Bản đồ trong phiếu: điểm đang làm (vàng), vị trí dự kiến (cam, chạm để chọn), điểm đã khảo sát (xanh)
+  function drawMini() {
+    if (!state.mini) return;
+    const f = state.form, done = donePlans(), dot = (p, radius, fillColor, opt) =>
+      L.circleMarker([p.lat, p.lon], { radius, color: '#fff', weight: 2, fillColor, fillOpacity: 1, ...opt }).addTo(state.miniLayer);
+    state.miniLayer.clearLayers();
+    records().filter(r => r.id !== f.id && position(r)).forEach(r => {
+      dot(position(r), 7, r.nguonSa === 'Gặp ND' ? '#22c55e' : '#0284c7', { interactive: false }).bindTooltip(code(r), label('ag-lbl'));
+    });
+    PLAN.filter(p => p.id === f.plan || !done.has(p.id)).forEach(p => {
+      const sel = p.id === f.plan;
+      dot(p, sel ? 11 : 8, '#ea580c', sel ? { color: '#facc15', weight: 4 } : {}).bindTooltip(p.id, label('plan-lbl'))
+        .on('click', () => { f.plan = sel ? '' : p.id; $('fPlan').value = f.plan; renderGps(); setDirty(); });
+    });
+    if (f.gps) {
+      L.circle([f.gps.lat, f.gps.lon], { radius: f.gps.acc, color: '#facc15', weight: 1, fillOpacity: 0.2, interactive: false }).addTo(state.miniLayer);
+      dot(f.gps, 9, '#facc15', { color: '#1c1917', interactive: false }).bindTooltip(code(f), label('cur-lbl'));
+    }
+  }
+  function fitMini() {
+    const f = state.form, pts = [f.gps, planOf(f)].filter(Boolean);
+    if (!pts.length && state.gps) pts.push(state.gps);
+    const show = pts.length ? pts : PLAN;
+    state.mini.fitBounds(L.latLngBounds(show.map(p => [p.lat, p.lon])), { padding: [35, 35], maxZoom: 17 });
+    $('miniMap').classList.toggle('zoom-far', state.mini.getZoom() < 14);
+  }
+  // Gọi sau khi tab Phiếu đã hiện, vì Leaflet cần biết kích thước khung
+  function showMini() {
+    if (!state.mini) {
+      state.mini = createMap('miniMap');
+      state.miniLayer = L.layerGroup().addTo(state.mini);
+    }
+    state.mini.invalidateSize();
+    fitMini();
+    drawMini();
+    if (state.gps) drawUser();
   }
   function drawPoints() {
     state.layer.clearLayers();
     const done = donePlans();
-    const label = (cls) => ({ permanent: true, direction: 'top', offset: [0, -6], className: 'plot-lbl ' + cls });
     PLAN.filter(p => !done.has(p.id)).forEach(p => {
       L.circleMarker([p.lat, p.lon], { radius: 8, color: '#fff', weight: 1.5, fillColor: '#ea580c', fillOpacity: 0.9 })
         .bindTooltip(p.id, label('plan-lbl')).on('click', () => planMenu(p)).addTo(state.layer);
@@ -197,10 +240,10 @@
     });
   }
   function exitFullscreen() {
-    if (!$('map').classList.contains('map-fullscreen')) return;
-    $('map').classList.remove('map-fullscreen');
-    const btn = all('.map-fs-btn').find(a => a.textContent === '✕');
-    if (btn) btn.textContent = '⛶';
+    all('.map-fullscreen').forEach(box => {
+      box.classList.remove('map-fullscreen');
+      Array.from(box.querySelectorAll('.map-fs-btn')).find(a => a.textContent === '✕').textContent = '⛶';
+    });
   }
   function planMenu(p) {
     exitFullscreen();
@@ -213,8 +256,12 @@
     ]);
   }
   function drawUser() {
+    const circle = (map) => L.circle([state.gps.lat, state.gps.lon], { radius: Math.max(4, state.gps.acc), color: '#38bdf8', fillOpacity: 0.25, weight: 2, interactive: false }).addTo(map);
     if (state.user) state.user.remove();
-    state.user = L.circle([state.gps.lat, state.gps.lon], { radius: Math.max(4, state.gps.acc), color: '#38bdf8', fillOpacity: 0.25, weight: 2, interactive: false }).addTo(state.map);
+    state.user = circle(state.map);
+    if (!state.mini) return;
+    if (state.miniUser) state.miniUser.remove();
+    state.miniUser = circle(state.mini);
   }
   function locateMe(then) {
     if (!navigator.geolocation) { toast('Máy không hỗ trợ GPS', 'error'); return; }
@@ -231,6 +278,7 @@
     all('.tab').forEach(t => t.classList.toggle('active', t.id === id));
     all('.nav-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === id));
     if (id === 'tab-map') setTimeout(() => state.map.invalidateSize(), 50);
+    if (id === 'tab-form' && state.mini) setTimeout(() => state.mini.invalidateSize(), 50);
     window.scrollTo({ top: 0 });
   }
   function refresh() {
@@ -297,6 +345,7 @@
     state.form = form;
     renderForm();
     switchTab('tab-form');
+    showMini();
   }
   function closeForm() {
     stopGps();
@@ -328,6 +377,7 @@
     el.textContent = g
       ? `✅ ${g.lat.toFixed(6)}, ${g.lon.toFixed(6)} (±${g.acc} m)${p ? ` • cách dự kiến ${fmtDist(dist(g, p))}` : ''}`
       : 'Chưa đo. Đứng tại ruộng rồi bấm nút dưới đây.';
+    drawMini();
   }
   function renderSowInfo() {
     const f = state.form, d = parseDMY(f.ngaySa), el = $('saInfo');
@@ -406,8 +456,8 @@
     chips('[data-group=ruong]', 'ruong');
     chips('#giongChips', 'giong');
     chips('#muaChips', 'mua');
-    $('fSo').oninput = () => { state.form.so = Number($('fSo').value); renderCode(); setDirty(); };
-    $('fPlan').onchange = () => { state.form.plan = $('fPlan').value; renderGps(); setDirty(); };
+    $('fSo').oninput = () => { state.form.so = Number($('fSo').value); renderCode(); drawMini(); setDirty(); };
+    $('fPlan').onchange = () => { state.form.plan = $('fPlan').value; renderGps(); fitMini(); setDirty(); };
     $('fTime').oninput = () => { state.form.time = $('fTime').value.trim(); renderSowInfo(); setDirty(); };
     $('btnNow').onclick = () => { $('fTime').value = state.form.time = fmtNow(); renderSowInfo(); setDirty(); };
     $('fSa').oninput = () => { setSolar($('fSa').value, 'solar'); setDirty(); };
@@ -449,7 +499,8 @@
       renderPlanSelect();
     }
     renderGps();
-    if (!r) $('gpsStatus').textContent = '⚠️ Chưa bắt được GPS. Bật Vị trí chính xác cao, ra chỗ trống rồi đo lại.';
+    if (r) fitMini();
+    else $('gpsStatus').textContent = '⚠️ Chưa bắt được GPS. Bật Vị trí chính xác cao, ra chỗ trống rồi đo lại.';
   }
   function measureGps() {
     if (!navigator.geolocation) { toast('Máy không hỗ trợ GPS', 'error'); return; }
@@ -462,7 +513,10 @@
     s.id = navigator.geolocation.watchPosition(pos => {
       if (sess !== s) return;
       s.samples.push({ lat: pos.coords.latitude, lon: pos.coords.longitude, acc: Math.max(1, pos.coords.accuracy) });
-      $('gpsStatus').textContent = `🛰️ Đang đo: sai số ±${combine(s.samples).acc} m, đứng yên...`;
+      state.gps = combine(s.samples);
+      drawUser();
+      if (s.samples.length === 1) state.mini.setView([state.gps.lat, state.gps.lon], 17);
+      $('gpsStatus').textContent = `🛰️ Đang đo: sai số ±${state.gps.acc} m, đứng yên...`;
       if (s.samples.filter(x => x.acc <= 8).length >= 4) finishGps();
     }, err => {
       if (sess !== s || err.code !== 1) return;
