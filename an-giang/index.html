@@ -9,17 +9,18 @@
   <link rel="apple-touch-icon" href="../icons/icon-192.png" />
   <link rel="stylesheet" href="../vendor/leaflet.css" />
   <link rel="stylesheet" href="../chung/style2.css?v=3.0" />
-  <link rel="stylesheet" href="./style.css?v=1.2" />
+  <link rel="stylesheet" href="./style.css?v=1.3" />
 </head>
 <body>
   <header class="top">
     <div class="top-row">
       <div>
         <div class="title">🌾 Khảo sát lúa An Giang</div>
-        <div class="sub">100 điểm • mã AG1–AG100</div>
+        <div class="sub">100 điểm • mã AG1–AG100 • bản <span id="appVersion"></span></div>
       </div>
       <button type="button" id="btnSurveyor" class="pill">👤 <span id="surveyorLabel">Nhập tên</span></button>
     </div>
+    <button type="button" id="btnUpdate" class="btn btn-yellow btn-block" hidden>🔄 Có bản mới, bấm để cập nhật</button>
     <div class="progress-row">
       <div class="progress"><div id="progressBar" class="progress-fill"></div></div>
       <div id="progressText" class="progress-text"></div>
@@ -213,6 +214,6 @@
   <script src="../vendor/xlsx.full.min.js"></script>
   <script src="./data/diem_du_kien.js?v=1.0"></script>
   <script src="./am_lich.js?v=1.0"></script>
-  <script src="./app.js?v=1.3"></script>
+  <script src="./app.js?v=1.4"></script>
 </body>
 </html>

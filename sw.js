@@ -71,15 +71,19 @@ self.addEventListener('fetch', (event) => {
   }
 
   // Network-first for HTML/JS/CSS so updates appear immediately when online, fallback to cache when offline
+  // Trang HTML luôn hỏi lại máy chủ (no-cache), vì GitHub Pages cho trình duyệt giữ bản cũ 10 phút
+  // và chỉ lưu một bản cho mỗi trang (bỏ phần ?...), để lúc mất mạng luôn mở bản mới nhất từng tải
+  const isPage = req.mode === 'navigate';
+  const cacheKey = isPage ? url.origin + url.pathname : req;
   event.respondWith(
-    fetch(req)
+    (isPage ? fetch(req, { cache: 'no-cache' }) : fetch(req))
       .then((netResp) => {
         if (netResp && netResp.status === 200 && url.origin === self.location.origin) {
           const respClone = netResp.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(req, respClone));
+          caches.open(CACHE_NAME).then((cache) => cache.put(cacheKey, respClone));
         }
         return netResp;
       })
-      .catch(() => caches.match(req))
+      .catch(() => caches.match(cacheKey))
   );
 });

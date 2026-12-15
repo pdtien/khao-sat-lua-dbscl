@@ -126,7 +126,7 @@
   let draftTimer = null;
   function saveDraft() {
     clearTimeout(draftTimer);
-    if (state.form && state.dirty) db('draft', 'put', state.form, 'cur').catch(() => toast('Không ghi được bản nháp, bộ nhớ máy có thể đã đầy', 'error'));
+    if (state.form && state.dirty) return db('draft', 'put', state.form, 'cur').then(() => true, () => { toast('Không ghi được bản nháp, bộ nhớ máy có thể đã đầy', 'error'); return false; });
   }
   function setDirty() {
     state.dirty = true;
@@ -944,6 +944,22 @@
       ${lack.length ? `<div class="conf-mid">Còn thiếu thông tin: ${lack.map(code).join(', ')}</div>` : ''}`;
   }
 
+  // ---------- BẢN MỚI: trang đang mở sẵn trên điện thoại thì hỏi máy chủ mỗi lần quay lại app ----------
+  const versionIn = (html) => (html.match(/app\.js\?v=([\d.]+)/) || [])[1];
+  const VERSION = versionIn(document.documentElement.innerHTML);
+  async function checkUpdate() {
+    try {
+      const resp = await fetch(location.pathname, { cache: 'no-store' });
+      const latest = resp.ok && versionIn(await resp.text());
+      $('btnUpdate').hidden = !latest || latest === VERSION;
+    } catch (_) { /* mất mạng: dùng tiếp bản đang có */ }
+  }
+  async function applyUpdate() {
+    if (state.uploading) { toast('Đang nộp dữ liệu, chờ xong rồi cập nhật', 'warn'); return; }
+    if ((await saveDraft()) === false) return; // chưa giữ được phiếu dở thì không tải lại
+    location.reload();
+  }
+
   // ---------- KHỞI ĐỘNG ----------
   async function init() {
     await dbOpen();
@@ -968,7 +984,10 @@
     $('btnZip').onclick = () => exportFile('zip');
     $('btnExcel').onclick = () => exportFile('xlsx');
     $('btnDelAll').onclick = deleteAll;
-    document.addEventListener('visibilitychange', () => { if (document.hidden) saveDraft(); });
+    document.addEventListener('visibilitychange', () => { if (document.hidden) saveDraft(); else checkUpdate(); });
+    $('appVersion').textContent = VERSION;
+    $('btnUpdate').onclick = applyUpdate;
+    checkUpdate();
     const draft = await db('draft', 'get', 'cur'); // điện thoại có thể đóng trang khi mở máy ảnh
     if (draft) { openForm(draft); state.dirty = true; toast(`Đã mở lại phiếu ${code(draft)} đang nhập dở`); }
     if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});

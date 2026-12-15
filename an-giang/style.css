@@ -10,7 +10,7 @@
 .plan-lbl { background: none; color: #ffedd5; text-shadow: 0 0 3px #000, 0 0 3px #000; }
 .plot-lbl.ag-lbl { background: #0c4a6e; }
 .plot-lbl.cur-lbl { background: #facc15; color: #1c1917; }
-.mini-map { height: 280px; }
+.mini-map { height: 280px; isolation: isolate; }
 .pin { border-radius: 50%; background: rgba(250, 204, 21, 0.35); border: 3px solid #facc15; box-shadow: 0 0 0 1.5px #1c1917; }
 .pin::after { content: ''; position: absolute; inset: 8px; border-radius: 50%; background: #1c1917; border: 1px solid #facc15; }
 .pin-locked { background: #16a34a; border-color: #fff; }
