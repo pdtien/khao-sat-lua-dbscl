@@ -60,9 +60,12 @@
   const fmtDist = (m) => m < 1000 ? `${Math.round(m)} m` : `${(m / 1000).toFixed(1)} km`;
   const navUrl = (p) => `https://www.google.com/maps/dir/?api=1&destination=${p.lat},${p.lon}&travelmode=two-wheeler`;
   const planOf = (r) => PLAN_BY_ID.get(r.plan) || null;
-  // Tọa độ của phiếu: GPS đo được, nếu không có thì lấy vị trí dự kiến
+  // gps: kết quả đo gốc; pos: vị trí đã chốt (GPS, hoặc ghim đã dời). Phiếu cũ chưa có pos thì dùng gps.
+  const pinOf = (r) => r.pos || r.gps || null;
+  const moved = (r) => r.gps && r.pos ? Math.round(dist(r.gps, r.pos)) : 0;
   function position(r) {
-    if (r.gps) return { lat: r.gps.lat, lon: r.gps.lon, src: 'GPS' };
+    const pin = pinOf(r);
+    if (pin) return { lat: pin.lat, lon: pin.lon, src: !r.gps ? 'Chọn trên bản đồ' : moved(r) ? 'GPS, đã dời' : 'GPS' };
     const p = planOf(r);
     return p ? { lat: p.lat, lon: p.lon, src: 'Dự kiến' } : null;
   }
@@ -192,7 +195,7 @@
   function drawMini() {
     if (!state.mini) return;
     const f = state.form, done = donePlans(), dot = (p, radius, fillColor, opt) =>
-      L.circleMarker([p.lat, p.lon], { radius, color: '#fff', weight: 2, fillColor, fillOpacity: 1, ...opt }).addTo(state.miniLayer);
+      L.circleMarker([p.lat, p.lon], { radius, color: '#fff', weight: 2, fillColor, fillOpacity: 1, bubblingMouseEvents: false, ...opt }).addTo(state.miniLayer);
     state.miniLayer.clearLayers();
     records().filter(r => r.id !== f.id && position(r)).forEach(r => {
       dot(position(r), 7, r.nguonSa === 'Gặp ND' ? '#22c55e' : '#0284c7', { interactive: false }).bindTooltip(code(r), label('ag-lbl'));
@@ -202,13 +205,16 @@
       dot(p, sel ? 11 : 8, '#ea580c', sel ? { color: '#facc15', weight: 4 } : {}).bindTooltip(p.id, label('plan-lbl'))
         .on('click', () => { f.plan = sel ? '' : p.id; $('fPlan').value = f.plan; renderGps(); setDirty(); });
     });
-    if (f.gps) {
-      L.circle([f.gps.lat, f.gps.lon], { radius: f.gps.acc, color: '#facc15', weight: 1, fillOpacity: 0.2, interactive: false }).addTo(state.miniLayer);
-      dot(f.gps, 9, '#facc15', { color: '#1c1917', interactive: false }).bindTooltip(code(f), label('cur-lbl'));
+    if (f.gps) L.circle([f.gps.lat, f.gps.lon], { radius: f.gps.acc, color: '#facc15', weight: 1, fillOpacity: 0.2, interactive: false }).addTo(state.miniLayer);
+    if (f.pos) {
+      const icon = L.divIcon({ className: 'pin' + (f.locked ? ' pin-locked' : ''), iconSize: [28, 28], iconAnchor: [14, 14] });
+      L.marker([f.pos.lat, f.pos.lon], { icon, draggable: !f.locked, autoPan: true, zIndexOffset: 1000 })
+        .bindTooltip((f.locked ? '🔒 ' : '') + code(f), { ...label('cur-lbl'), offset: [0, -14] })
+        .on('dragend', e => setPos(e.target.getLatLng())).addTo(state.miniLayer);
     }
   }
   function fitMini() {
-    const f = state.form, pts = [f.gps, planOf(f)].filter(Boolean);
+    const f = state.form, pts = [f.pos, planOf(f)].filter(Boolean);
     if (!pts.length && state.gps) pts.push(state.gps);
     const show = pts.length ? pts : PLAN;
     state.mini.fitBounds(L.latLngBounds(show.map(p => [p.lat, p.lon])), { padding: [35, 35], maxZoom: 17 });
@@ -219,6 +225,10 @@
     if (!state.mini) {
       state.mini = createMap('miniMap');
       state.miniLayer = L.layerGroup().addTo(state.mini);
+      state.mini.on('click', e => {
+        if (state.form.locked) toast(`Vị trí ${code(state.form)} đã chốt. Bấm "Mở khóa" nếu muốn dời.`, 'warn');
+        else setPos(e.latlng);
+      });
     }
     state.mini.invalidateSize();
     fitMini();
@@ -328,7 +338,7 @@
     if (!state.surveyor) await promptSurveyor();
     await clearDraft();
     openForm({
-      id: `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`, so, plan: planId, time: fmtNow(), gps: null,
+      id: `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`, so, plan: planId, time: fmtNow(), gps: null, pos: null, locked: false,
       ngaySa: '', nguonSa: '', gd: null, ruong: '', giong: '', mua: '', ghiChu: '', photos: [null, null, null],
       surveyor: state.surveyor, savedAt: null, syncedAt: null
     });
@@ -342,6 +352,10 @@
   }
   function openForm(form) {
     stopGps();
+    if (form.pos === undefined) { // phiếu lưu từ bản trước: GPS đo xong coi như đã chốt
+      form.pos = form.gps ? { lat: form.gps.lat, lon: form.gps.lon } : null;
+      form.locked = !!form.gps;
+    }
     state.form = form;
     renderForm();
     switchTab('tab-form');
@@ -364,20 +378,54 @@
   }
   function renderPlanSelect() {
     const f = state.form, done = donePlans();
-    const items = PLAN.filter(p => p.id === f.plan || !done.has(p.id)).map(p => ({ p, d: f.gps ? dist(f.gps, p) : null }));
-    if (f.gps) items.sort((a, b) => a.d - b.d);
+    const items = PLAN.filter(p => p.id === f.plan || !done.has(p.id)).map(p => ({ p, d: f.pos ? dist(f.pos, p) : null }));
+    if (f.pos) items.sort((a, b) => a.d - b.d);
     $('fPlan').innerHTML = '<option value="">Không theo điểm dự kiến</option>' +
       items.map(({ p, d }) => `<option value="${p.id}">Dự kiến ${p.id}${d != null ? ` (cách ${fmtDist(d)})` : ''}</option>`).join('');
     $('fPlan').value = f.plan;
   }
   function renderGps() {
-    const g = state.form.gps, el = $('gpsStatus'), p = planOf(state.form);
-    $('btnGps').textContent = g ? '📍 ĐO LẠI GPS' : '📍 LẤY VỊ TRÍ GPS';
-    el.className = 'gps-status' + (g ? ' gps-in' : '');
-    el.textContent = g
-      ? `✅ ${g.lat.toFixed(6)}, ${g.lon.toFixed(6)} (±${g.acc} m)${p ? ` • cách dự kiến ${fmtDist(dist(g, p))}` : ''}`
-      : 'Chưa đo. Đứng tại ruộng rồi bấm nút dưới đây.';
+    const f = state.form, g = f.gps, el = $('gpsStatus'), p = planOf(f), info = [];
+    if (!sess) $('btnGps').textContent = g ? '📍 ĐO LẠI GPS' : '📍 ĐỊNH VỊ GPS TẠI ĐÂY';
+    if (g) info.push(`GPS sai số ±${g.acc} m`);
+    if (g && moved(f)) info.push(`đã dời ${fmtDist(moved(f))}`);
+    if (f.pos && !g) info.push('chọn trên bản đồ, chưa đo GPS');
+    if (f.pos && p) info.push(`cách dự kiến ${fmtDist(dist(f.pos, p))}`);
+    el.className = 'gps-status' + (f.locked ? ' gps-in' : '');
+    el.textContent = !f.pos ? 'Chưa có vị trí. Đứng tại ruộng rồi bấm nút dưới đây.'
+      : `${f.locked ? '🔒 Đã chốt' : '🔓 Chưa chốt'} ${code(f)} • ${info.join(' • ')}`;
+    $('fX').value = f.pos ? f.pos.lon.toFixed(6) : '';
+    $('fY').value = f.pos ? f.pos.lat.toFixed(6) : '';
+    $('fX').readOnly = $('fY').readOnly = f.locked;
+    $('btnLock').textContent = f.locked ? `🔓 Mở khóa, dời vị trí ${code(f)}` : `📌 CHỐT VỊ TRÍ ${code(f)}`;
+    $('btnLock').className = 'btn btn-block ' + (f.locked ? 'btn-outline' : 'btn-yellow');
     drawMini();
+  }
+  // Dời ghim: kéo, chạm bản đồ hoặc sửa X, Y. Kết quả đo GPS gốc vẫn giữ để biết đã dời bao xa.
+  function setPos(ll) {
+    stopGps();
+    state.form.pos = { lat: +ll.lat.toFixed(7), lon: +(ll.lng ?? ll.lon).toFixed(7) };
+    renderPlanSelect();
+    renderGps();
+    setDirty();
+  }
+  function coordTyped() {
+    const f = state.form, x = $('fX').value, y = $('fY').value;
+    if (!x && !y) { f.pos = null; renderGps(); setDirty(); return; }
+    if (!x || !y) return;
+    if (x < 104 || x > 107 || y < 8 || y > 12) { toast('X khoảng 105, Y khoảng 10. Kiểm tra lại tọa độ.', 'warn', 5000); renderGps(); return; }
+    setPos({ lat: Number(y), lon: Number(x) });
+    fitMini();
+  }
+  function toggleLock() {
+    const f = state.form;
+    if (sess) { toast('Đang đo GPS, chờ xong hoặc bấm Dừng đo', 'warn'); return; }
+    if (!f.pos) { toast('Chưa có vị trí: bấm Định vị GPS hoặc chạm vào ruộng trên bản đồ', 'warn'); return; }
+    f.locked = !f.locked;
+    renderGps();
+    setDirty();
+    saveDraft();
+    toast(f.locked ? `🔒 Đã chốt vị trí ${code(f)}` : 'Đã mở khóa: kéo ghim hoặc chạm bản đồ để dời');
   }
   function renderSowInfo() {
     const f = state.form, d = parseDMY(f.ngaySa), el = $('saInfo');
@@ -456,7 +504,7 @@
     chips('[data-group=ruong]', 'ruong');
     chips('#giongChips', 'giong');
     chips('#muaChips', 'mua');
-    $('fSo').oninput = () => { state.form.so = Number($('fSo').value); renderCode(); drawMini(); setDirty(); };
+    $('fSo').oninput = () => { state.form.so = Number($('fSo').value); renderCode(); renderGps(); setDirty(); };
     $('fPlan').onchange = () => { state.form.plan = $('fPlan').value; renderGps(); fitMini(); setDirty(); };
     $('fTime').oninput = () => { state.form.time = $('fTime').value.trim(); renderSowInfo(); setDirty(); };
     $('btnNow').onclick = () => { $('fTime').value = state.form.time = fmtNow(); renderSowInfo(); setDirty(); };
@@ -467,6 +515,8 @@
     $('fGiong').oninput = () => { state.form.giong = $('fGiong').value.trim(); mark('#giongChips', state.form.giong); setDirty(); };
     $('fGhiChu').oninput = () => { state.form.ghiChu = $('fGhiChu').value; setDirty(); };
     $('btnGps').onclick = measureGps;
+    $('fX').onchange = $('fY').onchange = coordTyped;
+    $('btnLock').onclick = toggleLock;
     $('btnSave').onclick = saveForm;
     $('btnDel').onclick = deleteCurrent;
   }
@@ -493,6 +543,7 @@
     stopGps();
     if (r) {
       state.form.gps = r;
+      state.form.pos = { lat: r.lat, lon: r.lon };
       state.gps = r;
       drawUser();
       setDirty();
@@ -500,13 +551,15 @@
     }
     renderGps();
     if (r) fitMini();
-    else $('gpsStatus').textContent = '⚠️ Chưa bắt được GPS. Bật Vị trí chính xác cao, ra chỗ trống rồi đo lại.';
+    else $('gpsStatus').textContent = '⚠️ Chưa bắt được GPS. Bật Vị trí chính xác cao, ra chỗ trống rồi đo lại, hoặc chạm vào ruộng trên bản đồ.';
   }
   function measureGps() {
     if (!navigator.geolocation) { toast('Máy không hỗ trợ GPS', 'error'); return; }
-    if (sess) { finishGps(); return; } // bấm lại khi đang đo: chốt ngay
+    if (sess) { finishGps(); return; } // bấm lại khi đang đo: lấy kết quả hiện có
     const s = sess = { samples: [] };
-    $('btnGps').textContent = '⏹️ CHỐT NGAY (đang đo...)';
+    state.form.locked = false;
+    renderGps();
+    $('btnGps').textContent = '⏹️ DỪNG ĐO, LẤY KẾT QUẢ NÀY';
     $('gpsStatus').className = 'gps-status';
     $('gpsStatus').textContent = '🛰️ Đang bắt tín hiệu GPS, đứng yên...';
     s.timer = setTimeout(() => { if (sess === s) finishGps(); }, 45000);
@@ -522,7 +575,7 @@
       if (sess !== s || err.code !== 1) return;
       stopGps();
       renderGps();
-      $('gpsStatus').textContent = '⚠️ Chưa cho phép quyền Vị trí cho trang này.';
+      $('gpsStatus').textContent = '⚠️ Chưa cho phép quyền Vị trí cho trang này. Có thể chạm vào ruộng trên bản đồ.';
     }, { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 });
   }
 
@@ -562,7 +615,7 @@
     ctx.fillText(`AN GIANG • ${code(r)} • ${r.time} • KS: ${r.surveyor || '?'}`, x, c.height - bh + Math.round(30 * s), room);
     ctx.fillStyle = '#fde047';
     ctx.font = `bold ${Math.round(20 * s)}px sans-serif`;
-    const where = r.gps ? `GPS ${r.gps.lat.toFixed(6)}, ${r.gps.lon.toFixed(6)} (±${r.gps.acc} m)` : pos ? `Vị trí dự kiến ${r.plan}: ${pos.lat.toFixed(6)}, ${pos.lon.toFixed(6)}` : 'Chưa có tọa độ';
+    const where = pos ? `${pos.lat.toFixed(6)}, ${pos.lon.toFixed(6)} (${pos.src}${r.gps ? ` ±${r.gps.acc} m` : ''}${moved(r) ? `, dời ${fmtDist(moved(r))}` : ''})` : 'Chưa có tọa độ';
     ctx.fillText(where, x, c.height - bh + Math.round(62 * s), room);
     return c.toDataURL('image/jpeg', 0.84).split(',')[1];
   }
@@ -571,7 +624,8 @@
   // ---------- LƯU, XÓA ----------
   function missing(r) {
     const n = r.photos.filter(Boolean).length, out = [];
-    if (!r.gps) out.push('GPS');
+    if (!pinOf(r)) out.push('vị trí');
+    else if (!r.gps) out.push('đo GPS');
     if (!r.ngaySa) out.push('ngày sạ');
     if (!r.giong) out.push('giống');
     if (n < PHOTOS.length) out.push(`${PHOTOS.length - n} ảnh`);
@@ -581,6 +635,7 @@
   function firstError(f) {
     if (!Number.isInteger(f.so) || f.so < 1 || f.so > TOTAL) return 'Mã điểm phải từ AG1 đến AG100';
     if (records().some(r => r.so === f.so && r.id !== f.id)) return `Mã ${code(f)} đã dùng cho phiếu khác`;
+    if (f.pos && !f.locked) return `Bấm Chốt vị trí ${code(f)} trước khi lưu`;
     if (!parseDMY(f.time)) return 'Ngày khảo sát phải dạng dd/mm/yyyy hh:mm';
     if (f.ngaySa && !parseDMY(f.ngaySa)) return 'Ngày sạ dương lịch chưa đúng, ví dụ 14/3/2026';
     if (!f.ngaySa && $('fAm').value.trim()) return 'Ngày sạ âm lịch chưa đúng, ví dụ 26/1/2026';
@@ -592,7 +647,7 @@
   }
   async function saveForm() {
     const f = state.form;
-    if (sess) { toast('Đang đo GPS, chờ xong hoặc bấm Chốt ngay', 'warn'); return; }
+    if (sess) { toast('Đang đo GPS, chờ xong hoặc bấm Dừng đo', 'warn'); return; }
     if (!state.surveyor) { await promptSurveyor(); if (!state.surveyor) return; }
     const err = firstError(f);
     if (err) { toast(err, 'warn', 5000); return; }
@@ -664,8 +719,9 @@
     ['Y (vĩ độ)', 12, r => (position(r) || {}).lat ?? ''],
     ['Nguồn tọa độ', 12, r => (position(r) || {}).src || ''],
     ['Sai số GPS (m)', 13, r => r.gps ? r.gps.acc : ''],
+    ['Dời so với GPS (m)', 17, r => r.gps ? moved(r) : ''],
     ['Điểm dự kiến', 12, r => r.plan],
-    ['Cách điểm dự kiến (m)', 19, r => r.gps && planOf(r) ? Math.round(dist(r.gps, planOf(r))) : ''],
+    ['Cách điểm dự kiến (m)', 19, r => pinOf(r) && planOf(r) ? Math.round(dist(pinOf(r), planOf(r))) : ''],
     ['Ngày giờ khảo sát', 18, r => r.time],
     ['Ngày sạ (dương lịch)', 18, r => r.ngaySa],
     ['Ngày sạ (âm lịch)', 18, r => lunarText(r.ngaySa)],
