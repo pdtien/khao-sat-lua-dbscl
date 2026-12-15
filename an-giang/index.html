@@ -175,6 +175,16 @@
         <button type="button" id="btnUpload" class="btn btn-yellow btn-block btn-lg">🚀 NỘP DỮ LIỆU</button>
       </div>
       <div class="card">
+        <div class="card-title">💬 Gửi qua Zalo</div>
+        <div class="small muted">Một file ZIP gồm Excel, KML và ảnh. Gửi Zalo không thay cho nộp về kho chung.</div>
+        <select id="zaloScope" class="input" aria-label="Chọn điểm để gửi">
+          <option value="today">Các điểm khảo sát hôm nay</option>
+          <option value="all">Tất cả điểm trên máy</option>
+        </select>
+        <button type="button" id="btnZalo" class="btn btn-blue btn-block btn-lg">💬 GỬI FILE QUA ZALO</button>
+        <button type="button" id="btnReport" class="btn btn-outline btn-block">📋 Chép báo cáo để dán vào Zalo</button>
+      </div>
+      <div class="card">
         <div class="card-title">💾 Lưu vào máy</div>
         <div class="small muted">Gói ZIP gồm Excel, KML (mở bằng Google Earth, My Maps) và ảnh.</div>
         <button type="button" id="btnZip" class="btn btn-outline btn-block">💾 Lưu gói .ZIP</button>
@@ -203,6 +213,6 @@
   <script src="../vendor/xlsx.full.min.js"></script>
   <script src="./data/diem_du_kien.js?v=1.0"></script>
   <script src="./am_lich.js?v=1.0"></script>
-  <script src="./app.js?v=1.2"></script>
+  <script src="./app.js?v=1.3"></script>
 </body>
 </html>

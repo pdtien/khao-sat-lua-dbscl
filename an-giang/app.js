@@ -782,6 +782,70 @@
     } catch (e) { toast('Lỗi xuất: ' + e.message, 'error', 6000); }
   }
 
+  // ---------- GỬI QUA ZALO ----------
+  function zaloRecords() {
+    const today = dmy(new Date());
+    const recs = records().filter(r => $('zaloScope').value === 'all' || dmy(parseDMY(r.time)) === today);
+    if (!recs.length) toast(state.recs.size ? 'Hôm nay chưa có phiếu nào' : 'Chưa có phiếu nào', 'warn');
+    return recs;
+  }
+  function saveForZalo(file) {
+    download(file, file.name);
+    modal('Đã lưu file để gửi Zalo', `<p>Trình duyệt này không chuyển thẳng file ZIP sang Zalo được, nên file đã lưu vào mục Tải xuống:</p><p><b>${esc(file.name)}</b></p>
+      <p>Mở Zalo, vào nhóm cần gửi, chọn gửi <b>Tài liệu / File</b> rồi chọn file này.</p>`, [{ label: 'Đã hiểu' }]);
+  }
+  async function shareToZalo(file) {
+    if (!navigator.canShare || !navigator.canShare({ files: [file] })) { saveForZalo(file); return; }
+    try {
+      await navigator.share({ files: [file] });
+      toast('Đã chuyển file sang ứng dụng bạn chọn');
+    } catch (e) {
+      if (e.name === 'AbortError') toast('Chưa gửi: bạn đã đóng bảng chia sẻ', 'warn');
+      else saveForZalo(file);
+    }
+  }
+  async function zaloZip() {
+    const recs = zaloRecords();
+    if (!recs.length) return;
+    const name = baseName(recs), btn = $('btnZalo'), txt = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = `⏳ Đang đóng gói ${recs.length} điểm...`;
+    try {
+      const file = new File([await buildZip(recs, name)], name + '.zip', { type: 'application/zip' });
+      // Điện thoại chỉ mở bảng chia sẻ ngay sau một lần chạm, nên cần thêm nút bấm khi gói đã nén xong
+      modal('💬 Gói đã sẵn sàng', `<p>${recs.length} điểm, ${(file.size / 1048576).toFixed(1)} MB. Bấm Gửi rồi chọn <b>Zalo</b> và nhóm cần gửi.</p>`, [
+        { label: 'Thôi', cls: 'btn-outline' },
+        { label: '💬 Gửi', onClick: () => shareToZalo(file) }
+      ]);
+    } catch (e) {
+      toast('Lỗi đóng gói: ' + e.message, 'error', 6000);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = txt;
+    }
+  }
+  function reportText(recs) {
+    const lines = recs.map(r => {
+      const p = position(r);
+      return [`${code(r)}: ${r.gd}. ${STAGES[r.gd - 1]}`, `${r.ruong} ${FIELD[r.ruong]}`,
+        r.ngaySa ? `sạ ${r.ngaySa} (âm ${lunarText(r.ngaySa)}, ${r.nguonSa})` : '', r.giong,
+        r.mua ? `hôm trước ${r.mua === 'Có' ? 'có mưa' : 'không mưa'}` : '', r.ghiChu.trim(),
+        p ? `https://maps.google.com/?q=${p.lat},${p.lon}` : ''].filter(Boolean).join('; ');
+    });
+    return `KHẢO SÁT LÚA AN GIANG, ${dmy(new Date())}\nNgười khảo sát: ${[...new Set(recs.map(r => r.surveyor))].join(', ')}\nSố điểm: ${recs.length} (gặp nông dân: ${recs.filter(r => r.nguonSa === 'Gặp ND').length})\n\n${lines.join('\n')}`;
+  }
+  async function zaloReport() {
+    const recs = zaloRecords();
+    if (!recs.length) return;
+    const text = reportText(recs);
+    try {
+      await navigator.clipboard.writeText(text);
+      toast('📋 Đã chép báo cáo. Mở Zalo và dán vào nhóm.');
+    } catch (_) {
+      modal('Chép báo cáo', `<p>Nhấn giữ để chọn hết và chép:</p><textarea class="input" rows="10" readonly>${esc(text)}</textarea>`, [{ label: 'Đóng' }]);
+    }
+  }
+
   // ---------- NỘP VỀ KHO CHUNG ----------
   const isSynced = (r) => !!(r.syncedAt && r.syncedAt >= r.savedAt);
   const toB64 = (blob) => new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(String(fr.result).split(',')[1]); fr.onerror = () => rej(fr.error); fr.readAsDataURL(blob); });
@@ -899,6 +963,8 @@
     });
     $('btnSurveyor').onclick = promptSurveyor;
     $('btnUpload').onclick = upload;
+    $('btnZalo').onclick = zaloZip;
+    $('btnReport').onclick = zaloReport;
     $('btnZip').onclick = () => exportFile('zip');
     $('btnExcel').onclick = () => exportFile('xlsx');
     $('btnDelAll').onclick = deleteAll;
