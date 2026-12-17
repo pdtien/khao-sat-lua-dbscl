@@ -1,0 +1,3 @@
+/* Bổ sung cho ../chung/style2.css và ../an-giang/style.css */
+.dot-sel { width: auto; margin: 0; padding: 4px 8px; min-height: 36px; font-weight: 800; color: var(--yellow); }
+.ma-lg { font-size: 1.6rem; font-weight: 900; color: var(--yellow); }

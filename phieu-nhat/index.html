@@ -1,0 +1,226 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b1a10" />
+  <title>Phiếu Khảo Sát Lúa (Nhật)</title>
+  <link rel="icon" href="../icons/icon-192.png" />
+  <link rel="apple-touch-icon" href="../icons/icon-192.png" />
+  <link rel="stylesheet" href="../vendor/leaflet.css" />
+  <link rel="stylesheet" href="../chung/style2.css?v=3.0" />
+  <link rel="stylesheet" href="../an-giang/style.css?v=1.3" />
+  <link rel="stylesheet" href="./style.css?v=1.0" />
+</head>
+<body>
+  <header class="top">
+    <div class="top-row">
+      <div>
+        <div class="title">🌾 Phiếu khảo sát lúa (Nhật)</div>
+        <div class="sub">40 điểm mẫu CT01–TS20 • bản <span id="appVersion"></span></div>
+      </div>
+      <button type="button" id="btnSurveyor" class="pill">👤 <span id="surveyorLabel">Nhập tên</span></button>
+    </div>
+    <button type="button" id="btnUpdate" class="btn btn-yellow btn-block" hidden>🔄 Có bản mới, bấm để cập nhật</button>
+    <div class="progress-row">
+      <select id="dotSel" class="input dot-sel" aria-label="Đợt khảo sát"></select>
+      <div class="progress"><div id="progressBar" class="progress-fill"></div></div>
+      <div id="progressText" class="progress-text"></div>
+    </div>
+    <div class="legend">
+      <span><i class="lg lg-todo"></i>Chưa khảo sát</span>
+      <span><i class="lg lg-done"></i>Đã lưu</span>
+      <span><i class="lg lg-nd"></i>Đã nộp</span>
+    </div>
+  </header>
+
+  <main>
+    <section id="tab-map" class="tab active">
+      <div id="map" class="map"></div>
+      <div class="hint">Chạm vào thửa hoặc chấm tròn để chỉ đường, khảo sát hay mở lại phiếu.</div>
+    </section>
+
+    <section id="tab-list" class="tab">
+      <div class="card">
+        <div class="chips" id="listFilter" style="margin-bottom:0">
+          <button type="button" class="chip selected" data-f="todo">Chưa khảo sát</button>
+          <button type="button" class="chip" data-f="near">📍 Gần tôi</button>
+          <button type="button" class="chip" data-f="done">Đã khảo sát</button>
+        </div>
+      </div>
+      <div id="list"></div>
+    </section>
+
+    <section id="tab-form" class="tab">
+      <div id="formEmpty" class="card">
+        <div class="muted">Chưa mở phiếu nào.</div>
+        <button type="button" id="btnGoList" class="btn btn-yellow btn-block btn-lg">📋 CHỌN ĐIỂM ĐỂ KHẢO SÁT</button>
+      </div>
+      <div id="formWrap" hidden>
+        <div class="card">
+          <div class="field-head">
+            <div><span id="fMa" class="ma-lg"></span> <span id="fDot" class="muted small"></span></div>
+            <span id="fStatus" class="badge"></span>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">📍 Vị trí GPS</div>
+          <div id="gpsStatus" class="gps-status"></div>
+          <button type="button" id="btnGps" class="btn btn-yellow btn-block"></button>
+          <div id="miniMap" class="mini-map"></div>
+          <div class="muted small" style="margin-top:6px">Kéo ghim vàng hoặc chạm vào giữa ruộng để dời, xong bấm Chốt. Khung vàng: ranh thửa. Chấm cam: điểm mẫu.</div>
+          <div class="grid2">
+            <div><label class="lbl" for="fX">X (kinh độ)</label><input type="number" step="any" id="fX" class="input" /></div>
+            <div><label class="lbl" for="fY">Y (vĩ độ)</label><input type="number" step="any" id="fY" class="input" /></div>
+          </div>
+          <button type="button" id="btnLock" class="btn btn-yellow btn-block"></button>
+        </div>
+
+        <div class="card">
+          <label class="card-title" for="fTime" style="display:block">🕒 Ngày khảo sát</label>
+          <div class="row">
+            <input type="text" id="fTime" class="input" placeholder="dd/mm/yyyy hh:mm" />
+            <button type="button" id="btnNow" class="btn btn-outline">Hiện tại</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">📏 Cây lúa và mực nước</div>
+          <div class="grid2">
+            <div><label class="lbl" for="n_cao">Chiều cao cây (cm)</label><input type="text" inputmode="decimal" id="n_cao" class="input" placeholder="VD 45" autocomplete="off" /></div>
+            <div><label class="lbl" for="n_nuoc">Mức nước (cm)</label>
+              <div class="row"><input type="text" inputmode="decimal" id="n_nuoc" class="input" placeholder="VD 5" autocomplete="off" />
+              <button type="button" id="btnNeg" class="btn btn-outline" aria-label="Đổi dấu âm dương">±</button></div></div>
+          </div>
+          <div class="muted small">Nước dưới mặt ruộng thì ghi số âm, bấm ± để đổi dấu.</div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">🌾 Cấy hoặc gieo trực tiếp</div>
+          <div class="chips" id="cayChips">
+            <button type="button" class="chip" data-v="Cấy">Cấy</button>
+            <button type="button" class="chip" data-v="Gieo trực tiếp">Gieo trực tiếp</button>
+          </div>
+          <div class="grid2">
+            <div><label class="lbl" for="n_hang">Khoảng cách hàng (cm)</label><input type="text" inputmode="decimal" id="n_hang" class="input" placeholder="VD 25" autocomplete="off" /></div>
+            <div><label class="lbl" for="n_ranh">Khoảng cách rãnh (cm)</label><input type="text" inputmode="decimal" id="n_ranh" class="input" placeholder="VD 30" autocomplete="off" /></div>
+          </div>
+          <div class="lbl" style="margin:8px 0 4px">Hướng trồng</div>
+          <div class="chips" id="huongChips"></div>
+          <input type="text" id="fHuong" class="input" placeholder="Hướng khác..." aria-label="Hướng trồng khác" />
+        </div>
+
+        <div class="card">
+          <div class="card-title">🌱 Ngày sạ</div>
+          <div class="grid2">
+            <div>
+              <label class="lbl" for="fSa">☀️ Dương lịch</label>
+              <input type="text" id="fSa" class="input" placeholder="VD 14/3/2026" autocomplete="off" />
+            </div>
+            <div>
+              <label class="lbl" for="fAm">🌙 Âm lịch</label>
+              <input type="text" id="fAm" class="input" placeholder="VD 26/1/2026" autocomplete="off" />
+            </div>
+          </div>
+          <div class="row" style="margin-top:6px;flex-wrap:wrap">
+            <label class="btn btn-outline date-btn">📅 Chọn ngày dương<input type="date" id="fSaPick" aria-label="Chọn ngày sạ dương lịch" /></label>
+            <label class="chk"><input type="checkbox" id="fLeap" /> tháng âm nhuận</label>
+          </div>
+          <div class="small" id="saInfo" style="margin-top:6px"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">🌿 Giống</div>
+          <div class="chips" id="giongChips"></div>
+          <input type="text" id="fGiong" class="input" placeholder="Giống khác..." aria-label="Giống khác" />
+        </div>
+
+        <div class="card">
+          <div class="card-title">⛅ Thời tiết lúc khảo sát</div>
+          <div class="lbl" style="margin-bottom:4px">Chọn tất cả ý phù hợp</div>
+          <div class="chips" id="troiChips">
+            <button type="button" class="chip" data-v="nắng">☀️ Nắng</button>
+            <button type="button" class="chip" data-v="âm u">☁️ Âm u</button>
+            <button type="button" class="chip" data-v="mưa">🌧️ Mưa</button>
+            <button type="button" class="chip" data-v="gió">💨 Gió</button>
+          </div>
+          <div class="grid2"><div><label class="lbl" for="n_nhiet">Nhiệt độ (°C)</label><input type="text" inputmode="decimal" id="n_nhiet" class="input" placeholder="VD 32" autocomplete="off" /></div></div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">📸 3 ảnh</div>
+          <div class="photo-grid" id="photoGrid"></div>
+          <div class="muted small" style="margin-top:6px">Mã điểm, ngày và GPS được in lên ảnh khi xuất hoặc nộp.</div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">📝 Ghi chú</div>
+          <textarea id="fGhiChu" class="input" rows="2" placeholder="Tình trạng sâu bệnh" aria-label="Ghi chú tình trạng sâu bệnh"></textarea>
+        </div>
+
+        <div class="save-bar">
+          <button type="button" id="btnSave" class="btn btn-yellow btn-block btn-lg">💾 LƯU <span id="saveMa"></span></button>
+        </div>
+        <button type="button" id="btnDel" class="btn btn-red-outline btn-block"></button>
+      </div>
+    </section>
+
+    <section id="tab-export" class="tab">
+      <div class="card">
+        <div class="card-title">📊 Tổng kết</div>
+        <div id="summary" class="small"></div>
+      </div>
+      <div id="progressBox" class="card progress-box" hidden>
+        <div class="row"><b id="pbTitle"></b><span id="pbPct" class="badge"></span></div>
+        <div class="progress"><div id="pbBar" class="progress-fill"></div></div>
+        <div id="pbSteps" class="small"></div>
+      </div>
+      <div class="card">
+        <div class="card-title">☁️ Nộp về kho chung</div>
+        <div class="small muted">Chỉ gửi điểm chưa nộp hoặc mới sửa. Giữ màn hình mở khi đang nộp.</div>
+        <button type="button" id="btnUpload" class="btn btn-yellow btn-block btn-lg">🚀 NỘP DỮ LIỆU</button>
+      </div>
+      <div class="card">
+        <div class="card-title">💬 Gửi qua Zalo</div>
+        <div class="small muted">Một file ZIP gồm Excel, KML và ảnh. Gửi Zalo không thay cho nộp về kho chung.</div>
+        <select id="zaloScope" class="input" aria-label="Chọn điểm để gửi">
+          <option value="today">Các điểm khảo sát hôm nay</option>
+          <option value="all">Tất cả điểm của đợt này</option>
+        </select>
+        <button type="button" id="btnZalo" class="btn btn-blue btn-block btn-lg">💬 GỬI FILE QUA ZALO</button>
+        <button type="button" id="btnReport" class="btn btn-outline btn-block">📋 Chép báo cáo để dán vào Zalo</button>
+      </div>
+      <div class="card">
+        <div class="card-title">💾 Lưu vào máy</div>
+        <div class="small muted">Excel theo đúng mẫu phiếu, ảnh nhỏ nằm trong ô; trang GPS ghi tọa độ. Gói ZIP có thêm KML và ảnh lớn.</div>
+        <button type="button" id="btnZip" class="btn btn-outline btn-block">💾 Lưu gói .ZIP</button>
+        <button type="button" id="btnExcel" class="btn btn-outline btn-block">📊 Chỉ tải Excel</button>
+      </div>
+      <div class="card">
+        <div class="card-title">🗑️ Xóa dữ liệu thử</div>
+        <div class="small muted">Xóa phiếu và ảnh của Đợt <span class="js-dot"></span> trên máy này. Dữ liệu đã nộp về kho chung không bị xóa.</div>
+        <button type="button" id="btnDelAll" class="btn btn-red-outline btn-block">🗑️ Xóa toàn bộ phiếu Đợt <span class="js-dot"></span></button>
+      </div>
+    </section>
+  </main>
+
+  <nav class="bottom-nav">
+    <button type="button" class="nav-btn active" data-tab="tab-map">🗺️<span>Bản đồ</span></button>
+    <button type="button" class="nav-btn" data-tab="tab-list">📋<span>Danh sách</span></button>
+    <button type="button" class="nav-btn" data-tab="tab-form">✏️<span>Phiếu</span></button>
+    <button type="button" class="nav-btn" data-tab="tab-export">📦<span>Nộp</span></button>
+  </nav>
+
+  <div id="modal" class="modal"><div class="modal-box"><div id="modalTitle" class="modal-title"></div><div id="modalBody"></div><div id="modalBtns" class="row-btns"></div></div></div>
+  <div id="toasts" class="toasts"></div>
+
+  <script src="../vendor/leaflet.js"></script>
+  <script src="../vendor/jszip.min.js"></script>
+  <script src="./data/diem_mau.js?v=1.0"></script>
+  <script src="./data/mau_phieu.js?v=1.0"></script>
+  <script src="../an-giang/am_lich.js?v=1.0"></script>
+  <script src="./phieu_excel.js?v=1.0"></script>
+  <script src="./app.js?v=1.0"></script>
+</body>
+</html>
